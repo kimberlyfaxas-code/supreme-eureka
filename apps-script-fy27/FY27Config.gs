@@ -13,6 +13,7 @@ const FY27_CFG = {
     MERGES: "Account Merges",
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
+    RUN_LOG: "Run Log",
     DASHBOARD: "Dashboard",
     BRIDGE_DATA: "Bridge Data",
     DASH_HISTORY: "Dashboard History",

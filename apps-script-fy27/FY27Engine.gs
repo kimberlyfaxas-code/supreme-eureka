@@ -396,8 +396,15 @@ function FY27_fillFromSalesforce_(input) {
     if (o && !byOrg[o]) byOrg[o] = r;
     if (f && !byFull[f]) byFull[f] = r;
   });
+  // the billing ID is the last (...) of "Account Name with Billing ID" / "Account Name with Student Org" when the tab's own formula column is missing
+  const idFromLabel = function (r) {
+    const m = /\(([^()]+)\)\s*$/.exec(FY27_str_(r["Account Name with Billing ID"] || r["Account Name with Student Org"]));
+    return m ? m[1].trim() : "";
+  };
   const fix = function (rows, idCols) {
-    return (rows || []).map(function (r) {
+    return (rows || []).map(function (r0) {
+      let r = r0;
+      idCols.forEach(function (c) { if (FY27_str_(r[c]) === "" && idFromLabel(r)) { if (r === r0) r = Object.assign({}, r0); r[c] = idFromLabel(r0); out.filled++; } });
       let hit = null;
       for (let i = 0; i < idCols.length && !hit; i++) { const k = FY27_id15_(r[idCols[i]]); if (k) hit = byOrg[k] || byFull[k] || null; }
       if (!hit) { const k = FY27_id15_(r["FULL ID"]); if (k) hit = byFull[k] || null; }

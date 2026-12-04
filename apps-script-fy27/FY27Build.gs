@@ -178,6 +178,7 @@ function FY27_runOnce_() {
     FY27_writeOtcReview_(ss, result);
     FY27_writeOtcTagStatus_(otcTagSheet, result.stats.otcTagStatus);
     FY27_writeBaselineTagStatus_(tagSheet, result.stats.baselineTagStatus);
+    try { FY27_appendRunLog_(ss, result); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
     FY27_ensureReadMe_();
     if (cfg.WRITE_BACK_TO_TABLEAU) FY27_writeBackTableau_(tabSheet, tableau, result.writeback);
 
@@ -498,6 +499,29 @@ function FY27_ensureManualSheet_() {
 
 function FY27_writeManualStatus_(sh, results) {
   (results || []).forEach(function (r) { if (r.row) sh.getRange(r.row, 14).setValue(r.status); });
+}
+
+/**
+ * One row per refresh on the 'Run Log' tab: the key totals, so a data refresh (new Tableau / Salesforce / OTC paste) can be checked before and after.
+ * Baseline $ by baseline month for the last three months of the prior year shows what a Tableau refresh changed.
+ */
+function FY27_appendRunLog_(ss, result) {
+  const cfg = FY27_CFG, s = result.stats, year = cfg.FORECAST_YEAR - 1;
+  const ym = function (m) { return year + "-" + (m < 10 ? "0" : "") + m; };
+  const sumMonth = function (key) { return (result.baselineRows || []).filter(function (b) { return b.baseMonth === key && b.state !== "Removed from baseline"; }).reduce(function (t, b) { return t + (Number(b.amount) || 0); }, 0); };
+  const count = function (obj) { return Object.keys(obj || {}).filter(function (k) { return obj[k] === "Not found"; }).length; };
+  const header = ["Built", "Actuals complete through", "Baseline rows", "Baseline $", "Baseline $ " + ym(10), "Baseline $ " + ym(11), "Baseline $ " + ym(12), "Forecast lines", "Forecast $ (full)", "Weighted $",
+    "OTC cohorts matched to baseline", "Cells filled from Salesforce", "CSM changes NOT matched", "Baseline tags NOT matched", "OTC tags NOT matched"];
+  const ovNF = count(s.overrideStatus);
+  const row = [new Date(), FY27_addMonths_(s.actualsThrough, -1), (result.baselineRows || []).length, s.baseline.tableau + s.baseline.adjustmentsTab, sumMonth(ym(10)), sumMonth(ym(11)), sumMonth(ym(12)),
+    s.lines, s.total, s.totalWeighted, s.otcMatched, (s.sfFilled || {}).cells || 0, ovNF, count(s.baselineTagStatus), count(s.otcTagStatus)];
+  const sh = ss.getSheetByName(cfg.SHEETS.RUN_LOG) || ss.insertSheet(cfg.SHEETS.RUN_LOG);
+  if (sh.getLastRow() < 1) { sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); sh.setFrozenRows(1); }
+  const next = Math.max(sh.getLastRow(), 1) + 1;
+  sh.getRange(next, 1, 1, row.length).setValues([row]);
+  sh.getRange(next, 1, 1, 1).setNumberFormat("yyyy-mm-dd hh:mm");
+  sh.getRange(next, 2, 1, 1).setNumberFormat("mmm-yy");
+  [4, 5, 6, 7, 9, 10].forEach(function (c) { sh.getRange(next, c, 1, 1).setNumberFormat("$#,##0"); });
 }
 
 /* ---------------- OTC Review / OTC Tags tabs ---------------- */

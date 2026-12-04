@@ -1554,5 +1554,10 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(out.input.tableau[1]["FULL ID"], "", "no Salesforce row, nothing filled");
   assert.strictEqual(out.input.adjustments[0]["FULL ID"], "0014u000025Pa84AAC");
   assert.ok(out.filled >= 5);
+  // raw paste with no formula columns: the billing ID comes from the "Account Name with Billing ID" label
+  const out2 = E.FY27_fillFromSalesforce_({ salesforce: sf, tableau: [{ "Account Name with Billing ID": "Acme RN (0013b000025Na84AAC)" }], adjustments: [{ "Account Name with Student Org": "Acme RN (0013b000025Na84AAC)" }] });
+  assert.strictEqual(out2.input.tableau[0]["Billing ID"], "0013b000025Na84AAC");
+  assert.strictEqual(out2.input.tableau[0]["FULL ID"], "0014u000025Pa84AAC");
+  assert.strictEqual(out2.input.adjustments[0]["Student Org ID"], "0013b000025Na84AAC");
 }
 console.log("all engine tests passed");

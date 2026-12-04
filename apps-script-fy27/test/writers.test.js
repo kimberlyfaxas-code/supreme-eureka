@@ -47,7 +47,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -200,6 +200,15 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(tw.length, 1, "tag written to the Baseline Tags store");
   assert.strictEqual(tw[0][0][0], "k|1");
   assert.strictEqual(tw[0][0][5], "Data error - remove from baseline");
+}
+
+// Run Log: one row per refresh
+{
+  const fake = { stats: { actualsThrough: "2026-12", baseline: { tableau: 100, adjustmentsTab: 0 }, lines: 3, total: 90, totalWeighted: 80, otcMatched: 2, overrideStatus: {}, baselineTagStatus: { a: "Not found" }, otcTagStatus: {} },
+    baselineRows: [{ baseMonth: "2026-11", amount: 60, state: "" }, { baseMonth: "2026-12", amount: 40, state: "" }, { baseMonth: "2026-11", amount: 5, state: "Removed from baseline" }] };
+  api.FY27_appendRunLog_(ss, fake); api.FY27_appendRunLog_(ss, fake);
+  const lg = sheets[CFG.SHEETS.RUN_LOG];
+  assert.ok(lg.writes.length >= 2, "a log row is written on each refresh");
 }
 
 // dashboard: data tabs + formulas + charts

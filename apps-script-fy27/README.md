@@ -186,6 +186,14 @@ The Tableau Bookings Data and Adjustments tabs get FULL ID, Rating, CSM, owner, 
 (OTC cohorts matched to baseline = 0, ratings missing). The build now fills any BLANK attribute straight from the Salesforce rows (billing / student org ID, then FULL ID, by header name, never overwriting a value), and the Review tab says how many cells it filled.
 To make the two tabs themselves show the values again, paste the XLOOKUP for the current column order into the first row of each and fill down. The build also retries a Google "Service Spreadsheets failed" error up to twice.
 
+## Refreshing Tableau actuals (Nov complete, Dec to date)
+Without a live Tableau connection, refresh by pasting, in this order, and check the `Run Log` tab (one row per refresh: baseline $ and by Oct / Nov / Dec, forecast and weighted $, matched counts, unmatched tags and CSM changes) before and after.
+1. Duplicate the tabs you are about to change and name the copies starting with `OLD -` (the build finds the crosstab tab by name prefix, so a copy named `Flex Hierarchy Crosstab...` would be read too).
+2. `Flex Hierarchy Crosstab...` (booking history): clear the tab and paste the full pull again (same 7 columns, all of 2024 through today). It is the history behind the credit policy, retention history and the dashboard actuals, so never paste only Nov / Dec.
+3. `Tableau Bookings Data`: paste the new pull over the Tableau columns only. Do not clear the tab: the OTC columns are written back by the build, and the billing ID / account / Salesforce lookup columns are filled by the build when blank. Fill any formula columns down to the last row if you keep them.
+4. Refresh. Dec is still flagged "not complete yet" until January; refresh again in early January for the full month.
+Baseline Tags are keyed on the row's amount, so tags on rows whose amount changed show NOT FOUND (re-tag them); CSM changes on lines that moved show up in the "NOT matched" count.
+
 ## Retention by product group (`Retention by Group` tab)
 The Review tab's retention models are overall rates, so a weak group (e.g. Med) hides inside them. `Retention by Group` repeats the comparison per product group (`PRODUCT_GROUPS`):
 a one-line-per-group summary on top (baseline $, predicted gross / net / confirmed-only retention from the current model, actual gross retention for the last two year pairs from the raw Tableau
