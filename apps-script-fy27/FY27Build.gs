@@ -133,6 +133,18 @@ function FY27_runOnce_() {
     const carrySheet = ss.getSheetByName(cfg.SHEETS.CARRY);                                    // optional: current prior-year Nov/Dec forecast
     const carry = carrySheet ? FY27_gridToRows_(carrySheet.getDataRange().getValues()) : { rows: [] };
     const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
+    if (rawSheet) {   // Sheets turns pasted "Jan-24" into a date; write the text back so the tab itself reads correctly (the build reads either way)
+      try {
+        const rawGrid = rawSheet.getDataRange().getValues();
+        const fixed = FY27_repairMonthColumn_(rawGrid);
+        if (fixed.changed > 0) {
+          const monthRange = rawSheet.getRange(2, fixed.col + 1, rawGrid.length - 1, 1);
+          monthRange.setNumberFormat("@");
+          monthRange.setValues(rawGrid.slice(1).map(function (row) { return [row[fixed.col]]; }));
+          ss.toast("Restored " + fixed.changed + " month labels on '" + rawSheet.getName() + "' that Sheets had turned into dates.", "FY27 Forecast", 8);
+        }
+      } catch (fixErr) { /* the build still reads dates correctly */ }
+    }
     const rawHistory = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : [];       // booking history (credit policy, retention history)
     if (rawHistory.length) {
       const yrs = {};

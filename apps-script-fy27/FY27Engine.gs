@@ -24,6 +24,27 @@ function FY27_crosstabMonth_(v) {
   return FY27_monthKey_(v);
 }
 
+/**
+ * Puts the "Mon-YY" text back into the crosstab's Transaction Date Group column where Sheets turned it into a date (see FY27_crosstabMonth_).
+ * grid = the tab's values (header row first). Returns {changed: n, col: index} and edits the grid in place; only date cells that are not month starts are touched.
+ */
+function FY27_repairMonthColumn_(grid) {
+  const out = { changed: 0, col: -1 };
+  if (!grid || !grid.length) return out;
+  const col = grid[0].indexOf("Transaction Date Group");
+  out.col = col;
+  if (col < 0) return out;
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  for (let r = 1; r < grid.length; r++) {
+    const v = grid[r][col];
+    if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime()) && v.getDate() >= 20) {
+      grid[r][col] = names[v.getMonth()] + "-" + FY27_pad2_(v.getDate() % 100);
+      out.changed++;
+    }
+  }
+  return out;
+}
+
 function FY27_monthKey_(v) {
   if (v === null || v === undefined || v === "") return "";
   if (Object.prototype.toString.call(v) === "[object Date]") {
@@ -2362,6 +2383,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

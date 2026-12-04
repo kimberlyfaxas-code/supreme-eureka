@@ -1568,4 +1568,15 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(E.FY27_crosstabMonth_(new Date(2025, 2, 1)), "2025-03", "a real month-start date is untouched");
   assert.strictEqual(E.FY27_crosstabMonth_("Jun-26"), "2026-06");
 }
+// 86. the repair writes "Mon-YY" text back for converted dates only
+{
+  const grid = [["Crosstab Level 1", "Transaction Date Group", "Metric value Sales"], ["a", new Date(2026, 0, 24), 1], ["a", new Date(2026, 5, 26), 2], ["a", "Mar-25", 3], ["a", new Date(2025, 2, 1), 4]];
+  const out = E.FY27_repairMonthColumn_(grid);
+  assert.strictEqual(out.changed, 2);
+  assert.strictEqual(grid[1][1], "Jan-24");
+  assert.strictEqual(grid[2][1], "Jun-26");
+  assert.strictEqual(grid[3][1], "Mar-25", "text untouched");
+  assert.ok(grid[4][1] instanceof Date, "a real month-start date is untouched");
+  assert.strictEqual(E.FY27_repairMonthColumn_(grid).changed, 0, "idempotent");
+}
 console.log("all engine tests passed");
