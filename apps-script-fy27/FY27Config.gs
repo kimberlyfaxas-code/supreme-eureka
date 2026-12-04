@@ -11,6 +11,9 @@ const FY27_CFG = {
   SHEETS: {
     CARRY: "FY26Nov_DecForecast",
     MERGES: "Account Merges",
+    DASHBOARD: "Dashboard",
+    BRIDGE_DATA: "Bridge Data",
+    DASH_HISTORY: "Dashboard History",
     BASELINE_REVIEW: "Baseline Review",
     BASELINE_TAGS: "Baseline Tags",
     RETENTION_GROUP: "Retention by Group",

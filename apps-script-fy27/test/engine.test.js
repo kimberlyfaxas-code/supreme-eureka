@@ -1434,4 +1434,53 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(find(merged).creditBasis.length > 0);
   assert.ok(merged.stats.mergeResults[0].status.indexOf("Applied") === 0);
 })();
+// 80. The bridge closes: for every month, baseline + steps = weighted forecast; steps land in the right month and are tagged tied / not tied
+(function () {
+  CFG.INCLUDE_NOT_IN_TABLEAU = true; CFG.NOT_IN_TABLEAU_ACTION = "zero"; CFG.EARLY_BOOKED_TREATMENT = "prior_year";
+  const B = (id, amt, month, extra) => tab(Object.assign({ "FULL ID": id, "Billing ID": "0013b00001" + id.slice(-5), "Account Name": "Acct " + id.slice(-5), "Baseline Amount - Tableau": String(amt),
+    "Baseline Booking Month - Tableau": month, "Forecast Month - Tableau": month.replace("2026", "2027") }, extra || {}));
+  const tableau = [
+    B("0014u000025BRDG0001", 1000, "2/1/2026"),                                              // retained, amount changes via OTC? (kept)
+    B("0014u000025BRDG0002", 2000, "2/1/2026", { "Rating": "Black" }),                         // black: teach-out -> lost
+    B("0014u000025BRDG0003", 3000, "3/1/2026"),                                              // booked early
+    B("0014u000025BRDG0004", 4000, "4/1/2026", { "Baseline Amount - Tableau": "-400" }),       // negative adjustment
+    B("0014u000025BRDG0005", 5000, "5/1/2026")                                               // moved: OTC cohort starts in July
+  ];
+  const O = [
+    otc({ "Full ID": "0014u000025BRDG0003", "order_status": "Complete", "order_actual_start_date": "2027-03-01", "order_estimated_start_date": "2027-03-01", "Estimated or Actual Order Total": "3000" }),
+    otc({ "Full ID": "0014u000025BRDG0001", "order_estimated_start_date": "2027-09-01", "cohort_name": "Extra", "Estimated or Actual Order Total": "700" }),          // expansion, no baseline
+    otc({ "Full ID": "0014u000025BRDG0005", "order_estimated_start_date": "2027-07-01", "Estimated or Actual Order Total": "5200" })
+  ];
+  const hist = [{ "Crosstab Level 1": "Acct BRDG0001 (0013b00001BRDG0001".slice(0, 0) + "Acct (0013b00001RDG0001)", "Crosstab Level 2": "NURSING COURSE", "Crosstab Level 3": "x", "Crosstab Level 4": "Renewal", "Crosstab Level 5": "C", "Transaction Date Group": "Feb-26", "Metric value Sales": "1000" }];
+  const r = E.FY27_buildForecast({ tableau, otc: O, salesforce: [], overrides: [], adjustments: [], history: hist,
+    manual: [{ "Full ID": "0014u000025BRDG0001", "Product Group": "NURSING COURSE", "Forecast Month": "2027-11-01", "Amount": "900", "Booking Type": "Cross Sell", __row: 2 }],
+    now: new Date(2026, 10, 23) }, CFG);
+  CFG.INCLUDE_NOT_IN_TABLEAU = false; CFG.NOT_IN_TABLEAU_ACTION = "keep"; CFG.EARLY_BOOKED_TREATMENT = "keep";
+  const items = r.bridge;
+  const byMonth = {};
+  items.forEach((x) => { byMonth[x.month] = (byMonth[x.month] || 0) + x.amount; });
+  const w = {};
+  r.lines.forEach((l) => { w[l.forecastMonth] = (w[l.forecastMonth] || 0) + l.weightedAmount; });
+  Object.keys(w).forEach((m) => assert.ok(Math.abs((byMonth[m] || 0) - w[m]) < 0.05, "month " + m + ": items " + byMonth[m] + " vs weighted " + w[m]));
+  Object.keys(byMonth).forEach((m) => assert.ok(Math.abs(byMonth[m] - (w[m] || 0)) < 0.05, "month " + m + " has items but no forecast"));
+  const step = (s, m) => items.filter((x) => x.step === s && (!m || x.month === m)).reduce((t, x) => t + x.amount, 0);
+  assert.strictEqual(step("Baseline", "2027-02"), 3000, "baseline sits in its slot month (Feb: 1000 + 2000)");
+  assert.ok(step("Lost logos") < 0 && step("Booked early (prior year)") === -3000, "lost and booked-early steps: " + step("Lost logos") + " / " + step("Booked early (prior year)"));
+  assert.strictEqual(step("Moved out (timing)", "2027-05"), -5000, "May baseline moved to July");
+  assert.ok(step("Moved in (timing)", "2027-07") > 0);
+  assert.ok(step("Expansion (existing clients)", "2027-09") === 700 || step("New sales", "2027-09") === 700);
+  assert.strictEqual(step("Manual adds", "2027-11"), 900);
+  assert.ok(items.filter((x) => x.step === "Manual adds").every((x) => x.tied === "No"));
+  assert.ok(items.filter((x) => x.step === "Baseline").every((x) => x.tied === "Yes"));
+  // distinct lost accounts can be counted from the items
+  assert.strictEqual(new Set(items.filter((x) => x.step === "Lost logos").map((x) => x.fullId)).size, 1);
+})();
+// 81. Actual bookings by month and product group from the crosstab (dashboard trends)
+(function () {
+  const h = E.FY27_historyByMonth_([
+    { "Crosstab Level 2": "NURSING COURSE", "Transaction Date Group": "Mar-26", "Metric value Sales": "1000" },
+    { "Crosstab Level 2": "nursing course", "Transaction Date Group": "Mar-26", "Metric value Sales": "-200" },
+    { "Crosstab Level 2": "MED COURSE", "Transaction Date Group": "Mar-25", "Metric value Sales": "50" }]);
+  assert.deepStrictEqual(h, [{ month: "2025-03", group: "MED COURSE", amount: 50 }, { month: "2026-03", group: "NURSING COURSE", amount: 800 }]);
+})();
 console.log("all engine tests passed");

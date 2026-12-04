@@ -129,6 +129,19 @@ net $ and logo retention per year pair (the current year is compared on the same
 - The old "Add override for selected Forecast row" menu item and its `Exclude` column are gone; an old Overrides tab is upgraded in
   place (rows kept, `Exclude` -> Not Expected).
 
+## Dashboard (`Dashboard`, `Bridge Data`, `Dashboard History` tabs)
+Built from the same run, for leadership. `Bridge Data` is a flat table: one row per amount (month, step, amount, product group, CSM, account, credit type, ...). `Dashboard History` holds actual bookings by month and
+product group (from the raw crosstab). The `Dashboard` tab is formulas over those two tabs, so nothing needs a refresh when a viewer changes a picker (yellow cells: **Period**, **Product group**, **CSM**).
+- **Waterfall** (baseline to weighted forecast) for the picked period: Baseline, Lost logos, Booked early (prior year), Not expected this term, Not on active iHP list, Moved out (timing), Moved in (timing), Price / volume
+  variance, New sales (New Logo / Cross Sell, no baseline), Expansion (existing clients, no baseline), Manual adds, Carried in from prior year, = Forecast (full value), Risk weighting, = Weighted forecast.
+  Baseline and the steps that remove it sit in the baseline's own month; what adds to the forecast sits in the forecast month, so a booking that moves from Feb to Mar shows as out of Feb and into Mar. It closes
+  to the weighted forecast in every month (tested). The manual January reconciliation used the same categories. It is drawn as a stacked column chart with an invisible base (Sheets has no scriptable waterfall type).
+- **KPIs**: baseline, weighted forecast, gross retention (baseline-tied lines / baseline), net retention excluding new sales, new sales, lost logos (distinct accounts) and lost $.
+- **Lost logos**: count and a ranked list by account (period / group / CSM apply). **Drill into a bridge step**: pick any step and see the accounts behind it, largest first.
+- **Trends**: month by month baseline, weighted forecast, gross / net retention, new sales, lost $, booked early $, next to the last two years' actual bookings (a line chart).
+- **By product group** and **by CSM** tables.
+A lost logo is a baseline line set to Not Expected with reason Lost (the engine does this for black-rated teach-outs; a CSM does it on the CSM tab). The booked-early step needs the data to be pulled before January.
+
 ## Sales credit: New Logo / Cross Sell / Renewal (`TAG_CREDIT`, `Credit Type` column)
 Kaplan's policy: the **first 12 months** of a product group earn New Logo or Cross Sell credit, and an account needs **18+ months since its last booking of that group** to earn it again (a client
 that leaves and returns). Rules, in order:

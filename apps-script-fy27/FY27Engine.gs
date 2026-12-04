@@ -265,6 +265,73 @@ function FY27_creditFor_(ev, acct, group, month, cfg) {
   return { credit: "Renewal", basis: "Existing " + group + " client (first booked " + first.m + ")" };
 }
 
+/**
+ * The bridge from the baseline to the forecast, as flat items (one row per amount) so any month / quarter / product group / CSM can be summed and drilled into.
+ * For the month M: Baseline + Lost logos + Booked early + Not expected this term + Moved out + Moved in + Variance + New sales + Expansion + Manual adds + Carried in
+ * + Risk weighting = Weighted forecast. Baseline and the steps that remove it sit in the baseline's own month; everything that adds to the forecast sits in the forecast month.
+ * `tied` is "Yes" when the amount belongs to a baseline row (so gross retention can be taken as the tied total over the baseline).
+ */
+const FY27_BRIDGE_STEPS = ["Baseline", "Lost logos", "Booked early (prior year)", "Not expected this term", "Not on active iHP list", "Moved out (timing)", "Moved in (timing)",
+  "Price / volume variance", "New sales", "Expansion (existing clients)", "Manual adds", "Carried in from prior year", "Risk weighting"];
+
+function FY27_bridgeItems_(lines, ihpItems, cfg) {
+  const items = [];
+  const year = cfg.FORECAST_YEAR;
+  const base = function (L, month, step, amount, tied) {
+    if (!amount || Math.abs(amount) < 0.005) return;
+    if (!month) return;
+    items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, csm: L.csm || "(none)", account: L.accountName,
+      fullId: L.fullId, credit: L.credit || "", category: L.expectation, rating: L.rating, reason: L.reason, key: L.key, source: L.forecastSource });
+  };
+  (lines || []).forEach(function (L) {
+    const fm = L.forecastMonth;
+    const parts = L.baselineParts && L.baselineParts.length ? L.baselineParts : [];
+    const P = parts.reduce(function (t, p) { return t + p.amount; }, 0);
+    const F = L.forecastAmount, W = L.weightedAmount;
+    const tied = parts.length > 0;
+    // baseline side
+    parts.forEach(function (p) { base(L, p.slot, "Baseline", p.amount, true); });
+    let Pout = 0;
+    if (tied) {
+      if (L.expectation === "Not Expected" && F === 0) {
+        const step = L.reason === "Lost" ? "Lost logos" : (L.reason === cfg.EARLY_BOOKED_REASON ? "Booked early (prior year)" : "Not expected this term");
+        parts.forEach(function (p) { base(L, p.slot, step, -p.amount, true); });
+      } else {
+        parts.forEach(function (p) { if (p.slot !== fm) { Pout += p.amount; base(L, p.slot, "Moved out (timing)", -p.amount, true); } });
+        const Pret = P - Pout;
+        const Fin = P ? F * (Pout / P) : 0;
+        base(L, fm, "Moved in (timing)", Fin, true);
+        base(L, fm, "Price / volume variance", (F - Fin) - Pret, true);
+      }
+    } else if (F) {
+      const step = L.isManual ? "Manual adds" : L.forecastSource === cfg.SOURCES.CARRY ? "Carried in from prior year"
+        : (L.credit === "New Logo" || L.credit === "Cross Sell") ? "New sales" : "Expansion (existing clients)";
+      base(L, fm, step, F, false);
+    }
+    base(L, fm, "Risk weighting", W - F, tied);
+  });
+  (ihpItems || []).forEach(function (it) {
+    const L = { productGroup: it.group, csm: it.csm, accountName: it.account, fullId: it.fullId, credit: "", expectation: "Not Expected", rating: it.rating, reason: "", key: "", forecastSource: "Tableau" };
+    base(L, it.slot, "Baseline", it.amount, true);
+    base(L, it.slot, "Not on active iHP list", -it.amount, true);
+  });
+  items.forEach(function (x) { x.quarter = FY27_quarterOf_(x.month); });
+  return items;
+}
+
+/** Actual bookings by month and product group from the raw Tableau crosstab (for the trend charts). */
+function FY27_historyByMonth_(rawRows) {
+  const sums = {};
+  (rawRows || []).forEach(function (r) {
+    const mo = FY27_monthKey_(r["Transaction Date Group"]);
+    if (!mo) return;
+    const g = FY27_str_(r["Crosstab Level 2"]).toUpperCase();
+    const k = mo + "|" + g;
+    sums[k] = (sums[k] || 0) + FY27_num_(r["Metric value Sales"]);
+  });
+  return Object.keys(sums).sort().map(function (k) { const p = k.split("|"); return { month: p[0], group: p[1], amount: FY27_round2_(sums[k]) }; });
+}
+
 /** Account-name key used to match the iHP list to the data: lower case, "&" = "and", punctuation and extra spaces ignored. */
 function FY27_nameKey_(s) {
   return FY27_str_(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
@@ -727,7 +794,7 @@ function FY27_buildForecast(input, cfg) {
       accountRecordType: "", productGroup: "", productName: "", forecastSource: "",
       priorBookingType: "", nextBookingType: "", adjustment: "", baselineMonth: "", bookingId: "", adjVariance: "",
       contractId: "", contractStart: "", contractEnd: "", forecastMonth: "", forecastQuarter: "",
-      baselineAmount: 0, valueIfBooked: 0, forecastAmount: 0, earlyAmount: 0, baseRow: "",
+      baselineAmount: 0, valueIfBooked: 0, forecastAmount: 0, earlyAmount: 0, baseRow: "", slotMonth: "", baselineParts: null,
       estStudents: "", adjStudents: "", price: "", cohortNames: "", cohortCodes: "", priorCohorts: "",
       productCode: "", productType: "", modality: "", otcProgram: "", termMonths: "", reason: "", stage: "", timing: "", isManual: false, manualRow: "",
       bookingType: "", credit: "", creditBasis: "", status: "", expectation: "", weight: 1, weightedAmount: 0, otcEstimate: "", segment: "", flags: [], key: ""
@@ -760,7 +827,8 @@ function FY27_buildForecast(input, cfg) {
       adjustment: b.isAdj ? "TRUE" : "FALSE",
       baselineMonth: b.baseMonth,
       bookingId: b.bookingId,
-      baseRow: b.row
+      baseRow: b.row,
+      slotMonth: b.fcMonth
     };
   }
 
@@ -1158,7 +1226,7 @@ function FY27_buildForecast(input, cfg) {
    * When the "iHP Active Accounts" tab has rows, an iHP line (baseline-driven or OTC-only) whose account is not on that list is dropped entirely:
    * it is not forecast, not shown, and not counted. Manual add-ons and carry-ins are never dropped. No rows = rule off. */
   let ihpPay = { ids: {}, names: {} };
-  const ihpIgnored = { active: false, activeAccounts: 0, lines: 0, baseline: 0, forecast: 0, accounts: 0, top: [], notFound: [] };
+  const ihpIgnored = { active: false, activeAccounts: 0, lines: 0, baseline: 0, forecast: 0, accounts: 0, top: [], notFound: [], items: [] };
   (function () {
     const rowsIn = (input.ihpActive || []).filter(function (r) { return FY27_str_(FY27_pick_(r, ["Business Org Account ID", "Full ID"])) || FY27_str_(FY27_pick_(r, ["Student Org Account ID", "Student Org ID"])) || FY27_str_(r["Account"]); });
     if (!rowsIn.length) return;
@@ -1195,6 +1263,7 @@ function FY27_buildForecast(input, cfg) {
     lines.forEach(function (L) {
       if (groups.indexOf(L.productGroup) < 0 || ids[FY27_id15_(L.fullId)] || ids[FY27_id15_(L.studentOrgId)] || names[FY27_nameKey_(L.accountName)]) { kept.push(L); return; }
       ihpIgnored.lines++; ihpIgnored.baseline += L.baselineAmount; ihpIgnored.forecast += L.forecastAmount;
+      if (L.baselineAmount) ihpIgnored.items.push({ slot: L.slotMonth || L.forecastMonth, amount: L.baselineAmount, account: L.accountName, fullId: L.fullId, csm: L.csm, group: L.productGroup, rating: L.rating });
       const k = L.accountName || L.fullId;
       byAcct[k] = (byAcct[k] || 0) + L.baselineAmount;
     });
@@ -1578,6 +1647,7 @@ function FY27_buildForecast(input, cfg) {
     lines: lines,
     detail: detail,
     review: review,
+    bridge: FY27_bridgeItems_(lines, ihpIgnored.items, cfg),
     baselineRows: baseAll.map(function (b) {
       return { key: b.key, csm: FY27_str_(b.raw["Client Success Manager"]), account: FY27_str_(b.raw["Account Name"]), group: b.group, productName: b.productName, baseMonth: b.baseMonth,
         fcMonth: b.fcMonth, amount: b.baseAmt, priorType: b.priorType, isAdj: b.isAdj, rating: b.rating, billingId: b.billingId, fullId: FY27_str_(b.raw["FULL ID"]), bookingId: b.bookingId,
@@ -1822,6 +1892,14 @@ function FY27_mergeLines_(parts, makeLine) {
     });
     return Object.keys(m).map(function (k) { return m[k]; });
   };
+  // baseline by the month it belongs to (for the bridge): a combined line can hold baseline rows from different months
+  const bpm = {};
+  parts.forEach(function (p) {
+    if (!(Number(p.baselineAmount) || 0)) return;
+    const sm = p.slotMonth || p.forecastMonth;
+    bpm[sm] = (bpm[sm] || 0) + Number(p.baselineAmount);
+  });
+  L.baselineParts = Object.keys(bpm).map(function (k) { return { slot: k, amount: FY27_round2_(bpm[k]) }; });
   L.catParts = partsBy("expectation", "(none)");
   L.segParts = partsBy("segment", "(cohort-backed or Tableau line)");
   L.partsFull = FY27_round2_(parts.reduce(function (t, p) { return t + (Number(p.forecastAmount) || 0); }, 0));
@@ -2142,6 +2220,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

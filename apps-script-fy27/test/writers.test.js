@@ -10,7 +10,9 @@ const src = ["FY27Config.gs", "FY27Engine.gs", "FY27Build.gs", "FY27Backtest.gs"
 function makeSheet(name) {
   const sh = { name, cells: {}, writes: [], filterCreated: false, protections: [], cfRules: null, frozenCols: 0, hidden: [] };
   const chain = new Proxy(function () {}, { get: () => chain, apply: () => chain });
-  sh.getRange = (r, c, nr, nc) => ({
+  const colNum = (L) => L.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const a1 = (str) => { const m = String(str).match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/); const c1 = colNum(m[1]), r1 = +m[2]; return m[3] ? [r1, c1, +m[4] - r1 + 1, colNum(m[3]) - c1 + 1] : [r1, c1, 1, 1]; };
+  const rawGetRange = (r, c, nr, nc) => ({
     setValues(vals) {
       assert.ok(Array.isArray(vals) && vals.length === (nr || 1), `${name}: ${vals.length} rows vs range ${nr}`);
       vals.forEach((row, i) => assert.strictEqual(row.length, nc || 1, `${name} row ${i + 1}: data has ${row.length} but the range has ${nc || 1}`));
@@ -19,13 +21,14 @@ function makeSheet(name) {
     },
     setNumberFormat() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
     setBackground() { return this; }, clearDataValidations() { sh.validationsCleared = (sh.validationsCleared || 0) + 1; return this; }, clearNote() { sh.notesCleared = (sh.notesCleared || 0) + 1; return this; }, insertCheckboxes() { return this; }, setDataValidation() { return this; }, clearFormat() { return this; },
-    setValue(v) { sh.cells[r + "," + c] = v; return this; }, setFormulas(f) { sh.formulas = (sh.formulas || []).concat(f); return this; }, clearContent() { return this; },
+    setValue(v) { sh.cells[r + "," + c] = v; return this; }, setFormula(f) { (sh.formulaLog = sh.formulaLog || []).push([r, c, f]); return this; }, setFontColor() { return this; }, getValue() { return ""; }, setFormulas(f) { sh.formulas = (sh.formulas || []).concat(f); return this; }, clearContent() { return this; },
     createFilter() { sh.filterCreated = true; return this; },
     protect() { const p = { setDescription() { return p; }, setWarningOnly() { return p; } }; sh.protections.push(p); return p; },
     getSheet() { return sh; }, getRow() { return r; }, getColumn() { return c; }, getLastRow() { return r + (nr || 1) - 1; }, getLastColumn() { return c + (nc || 1) - 1; },
     getValues() { return sh.readValues ? sh.readValues(r, c, nr || 1, nc || 1) : Array.from({ length: nr || 1 }, () => Array(nc || 1).fill("")); }
   });
-  sh.getName = () => name; sh.getFilter = () => null; sh.getProtections = () => []; sh.setConditionalFormatRules = (r) => { sh.cfRules = r; }; sh.setFrozenColumns = (n) => { sh.frozenCols = n; };
+  sh.getRange = (r, c, nr, nc) => (typeof r === "string" ? rawGetRange.apply(null, a1(r)) : rawGetRange(r, c, nr, nc));
+  sh.newChart = () => builder(); sh.insertChart = () => { sh.charts = (sh.charts || 0) + 1; }; sh.removeChart = () => {}; sh.getCharts = () => []; sh.getName = () => name; sh.getFilter = () => null; sh.getProtections = () => []; sh.setConditionalFormatRules = (r) => { sh.cfRules = r; }; sh.setFrozenColumns = (n) => { sh.frozenCols = n; };
   sh.hideColumns = (c) => { sh.hidden.push(c); }; sh.getDataRange = () => sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn());
   sh.getMaxRows = () => 1000; sh.getMaxColumns = () => 26; sh.clear = () => sh; sh.clearFormats = () => sh; sh.setFrozenRows = () => sh; sh.autoResizeColumns = () => sh; sh.setColumnWidth = () => sh;
   sh.getLastRow = () => 1; sh.getLastColumn = () => 1;
@@ -33,6 +36,7 @@ function makeSheet(name) {
 }
 const sheets = {};
 const builder = () => new Proxy({}, { get: (_, k) => (k === "build" ? () => ({}) : () => builder()) });
+const Charts = { ChartType: { COLUMN: "COLUMN", LINE: "LINE" } };
 const SpreadsheetApp = { getActive: () => ss, newDataValidation: () => builder(), newConditionalFormatRule: () => builder(), ProtectionType: { RANGE: "RANGE" } };
 const Session = { getActiveUser: () => ({ getEmail: () => "csm@example.com" }), getScriptTimeZone: () => "America/New_York" };
 const Utilities = { formatDate: () => "Nov 23 9:00 AM" };
@@ -42,8 +46,8 @@ const ss = {
   setActiveSheet() {}, moveActiveSheet() {},
   toast() {}
 };
-const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeBaselineReview_, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities);
+const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -174,6 +178,19 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(tw.length, 1, "tag written to the Baseline Tags store");
   assert.strictEqual(tw[0][0][0], "k|1");
   assert.strictEqual(tw[0][0][5], "Data error - remove from baseline");
+}
+
+// dashboard: data tabs + formulas + charts
+{
+  api.FY27_writeDashboard_(ss, res, [{ "Crosstab Level 2": "NURSING COURSE", "Transaction Date Group": "Mar-26", "Metric value Sales": "1000" }]);
+  assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].writes.length >= 1 && sheets[CFG.SHEETS.DASH_HISTORY].writes.length >= 1, "bridge data and history tabs written");
+  const d = sheets[CFG.SHEETS.DASHBOARD];
+  assert.strictEqual(d.charts, 2, "waterfall and trend charts inserted");
+  const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");
+  assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D/.test(fx), "bridge amounts are SUMIFS over Bridge Data");
+  assert.ok(/QUERY\(/.test(fx) && /Lost logos/.test(fx), "lost logos list is a QUERY");
+  assert.ok(/UNIQUE\(FILTER/.test(fx), "lost logo count is distinct accounts");
+  assert.ok(/\$S\$3/.test(fx) && /VLOOKUP/.test(fx), "period start / end come from the period table");
 }
 
 assert.ok(sheets[CFG.SHEETS.OVERRIDES].writes.length >= 1, "overrides header written");

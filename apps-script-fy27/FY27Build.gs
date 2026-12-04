@@ -154,6 +154,7 @@ function FY27_run() {
     FY27_writeForecast_(ss, result.detail, cfg.SHEETS.DETAIL);
     FY27_writeReview_(ss, result, retention);
     if (retention && retention.byGroup) FY27_writeRetentionGroups_(ss, retention);
+    try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     FY27_writeCsmSheet_(ss, result.lines, ov.rows, result.stats.overrideStatus);
     FY27_writeOverrideStatus_(ovSheet, result.stats.overrideStatus);
     FY27_writeManualStatus_(manualSheet, result.stats.manualResults);
@@ -553,6 +554,230 @@ function FY27_writeBaselineReview_(ss, result) {
   sh.getRange(1, colOf("Baseline Tag")).setNote("YELLOW = you can type here. Data error / Duplicate: the row is removed from the baseline (and from retention). One-time fee: stays in the baseline but is never forecast. Checked: a note only. Saved as you type; applied at the next refresh.");
   sh.getRange(1, colOf("Looks like")).setNote("Why this row might be a data error: a possible duplicate, an unusually large booking for the account / product, or far above the OTC estimate. Orange = worth a look; filter this column to review them first.");
   sh.getRange(1, colOf("Baseline $")).setNote("What the client booked in " + (cfg.FORECAST_YEAR - 1) + " (Tableau) or the adjustment amount (Adjustments tab). Negative = adjustment.");
+  return sh;
+}
+
+/* ---------------- Dashboard ---------------- */
+
+const FY27_BD_HEADER = ["Month", "Quarter", "Step", "Amount", "Product Group", "CSM", "Account", "Full ID", "Credit Type", "Forecast Category", "Rating", "Not Expected Reason", "Tied to baseline", "Line Key", "Source"];
+const FY27_NEGATIVE_STEPS = ["Lost logos", "Booked early (prior year)", "Not expected this term", "Not on active iHP list", "Moved out (timing)", "Risk weighting"];
+const FY27_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Flat data behind the dashboard: one row per bridge amount, plus actual bookings by month and product group. Rewritten on every refresh. */
+function FY27_writeBridgeData_(ss, result, rawHistory) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.BRIDGE_DATA) || ss.insertSheet(cfg.SHEETS.BRIDGE_DATA);
+  sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
+  const out = [FY27_BD_HEADER];
+  (result.bridge || []).forEach(function (x) {
+    out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source]);
+  });
+  sh.getRange(1, 1, out.length, FY27_BD_HEADER.length).setValues(out);
+  sh.getRange(1, 1, 1, FY27_BD_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.setFrozenRows(1);
+  sh.getRange(2, 1, Math.max(out.length - 1, 1), 1).setNumberFormat("mmm-yy");
+  sh.getRange(2, 4, Math.max(out.length - 1, 1), 1).setNumberFormat("$#,##0");
+  const hs = ss.getSheetByName(cfg.SHEETS.DASH_HISTORY) || ss.insertSheet(cfg.SHEETS.DASH_HISTORY);
+  hs.clear(); hs.clearFormats(); FY27_resetFormats_(hs);
+  const hist = [["Month", "Product Group", "Actual bookings $"]];
+  FY27_historyByMonth_(rawHistory).forEach(function (h) { hist.push([FY27_monthToDate_(h.month), h.group, h.amount]); });
+  hs.getRange(1, 1, hist.length, 3).setValues(hist);
+  hs.getRange(1, 1, 1, 3).setFontWeight("bold").setBackground("#E7EDF6");
+  hs.setFrozenRows(1);
+  hs.getRange(2, 1, Math.max(hist.length - 1, 1), 1).setNumberFormat("mmm-yy");
+  hs.getRange(2, 3, Math.max(hist.length - 1, 1), 1).setNumberFormat("$#,##0");
+  return { rows: out.length - 1, history: hist.length - 1 };
+}
+
+/**
+ * The leadership dashboard. Pick a period, product group and CSM and everything recalculates (formulas over the Bridge Data tab):
+ * KPIs, the baseline-to-forecast waterfall, lost logos (count and list), a drill-down into any bridge step, monthly trends against actuals, and tables by product group and CSM.
+ */
+function FY27_writeDashboard_(ss, result, rawHistory) {
+  const cfg = FY27_CFG;
+  FY27_writeBridgeData_(ss, result, rawHistory);
+  const sh = ss.getSheetByName(cfg.SHEETS.DASHBOARD) || ss.insertSheet(cfg.SHEETS.DASHBOARD);
+  const year = cfg.FORECAST_YEAR;
+  // remember what the viewer picked
+  const keep = {};
+  try { keep.period = sh.getRange("B3").getValue(); keep.group = sh.getRange("E3").getValue(); keep.csm = sh.getRange("H3").getValue(); keep.step = sh.getRange("H29").getValue(); } catch (e) { /* first build */ }
+  sh.getCharts().forEach(function (c) { sh.removeChart(c); });
+  sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
+  const BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!", HS = "'" + cfg.SHEETS.DASH_HISTORY + "'!";
+  const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
+  for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
+  for (let m = 0; m < 12; m++) periods.push([FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
+  const groups = (cfg.PRODUCT_GROUPS || []).slice();
+  const csms = Object.keys((result.bridge || []).reduce(function (m, x) { m[x.csm] = true; return m; }, {})).sort();
+  const steps = FY27_BRIDGE_STEPS;
+  // lists + helper cells (columns R..X, kept out of the way)
+  sh.getRange("R2").setValue("Helper cells (do not edit)");
+  sh.getRange("R3:S6").setValues([["Start", ""], ["End", ""], ["Group criterion", ""], ["CSM criterion", ""]]);
+  sh.getRange("S3").setFormula("=VLOOKUP($B$3,$R$9:$T$" + (8 + periods.length) + ",2,FALSE)");
+  sh.getRange("S4").setFormula("=VLOOKUP($B$3,$R$9:$T$" + (8 + periods.length) + ",3,FALSE)");
+  sh.getRange("S5").setFormula("=IF($E$3=\"All\",\"*\",$E$3)");
+  sh.getRange("S6").setFormula("=IF($H$3=\"All\",\"*\",$H$3)");
+  sh.getRange(8, 18, 1, 3).setValues([["Period", "Start", "End"]]);
+  sh.getRange(9, 18, periods.length, 3).setValues(periods);
+  sh.getRange(9, 18, periods.length, 1).setNumberFormat("@");
+  sh.getRange(9, 19, periods.length, 2).setNumberFormat("mmm-yy");
+  sh.getRange(2, 22, 1, 1).setValue("Groups");
+  sh.getRange(3, 22, groups.length + 1, 1).setValues([["All"]].concat(groups.map(function (g) { return [g]; })));
+  sh.getRange(2, 23, 1, 1).setValue("CSMs");
+  sh.getRange(3, 23, csms.length + 1, 1).setValues([["All"]].concat(csms.map(function (c) { return [c]; })));
+  sh.getRange(2, 24, 1, 1).setValue("Steps");
+  sh.getRange(3, 24, steps.length, 1).setValues(steps.map(function (s) { return [s]; }));
+  const pick = function (v, list, dflt) { return list.indexOf(v) >= 0 ? v : dflt; };
+  // title + selectors
+  sh.getRange("A1").setValue("FY" + year + " forecast dashboard").setFontSize(16).setFontWeight("bold");
+  sh.getRange("A2").setValue("Pick a period, product group and CSM in the yellow cells; everything below recalculates. Amounts are weighted unless a step says full value. Built " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMM d, yyyy h:mm a") + ".");
+  sh.getRange("A3").setValue("Period"); sh.getRange("D3").setValue("Product group"); sh.getRange("G3").setValue("CSM");
+  sh.getRange("B3").setValue(pick(keep.period, periods.map(function (p) { return p[0]; }), periods[0][0]));
+  sh.getRange("E3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
+  sh.getRange("H3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
+  const dv = function (rng, list, isRange) {
+    const b = SpreadsheetApp.newDataValidation();
+    (isRange ? b.requireValueInRange(list, true) : b.requireValueInList(list, true)).setAllowInvalid(false);
+    rng.setDataValidation(b.build());
+  };
+  dv(sh.getRange("B3"), sh.getRange(9, 18, periods.length, 1), true);
+  dv(sh.getRange("E3"), sh.getRange(3, 22, groups.length + 1, 1), true);
+  dv(sh.getRange("H3"), sh.getRange(3, 23, csms.length + 1, 1), true);
+  ["B3", "E3", "H3"].forEach(function (a) { sh.getRange(a).setBackground("#FFF2CC").setFontWeight("bold"); });
+  ["A3", "D3", "G3"].forEach(function (a) { sh.getRange(a).setFontWeight("bold"); });
+
+  // sum helpers
+  const crit = function (extra) {
+    return BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6" + (extra ? "," + extra : "");
+  };
+  const sumStep = function (stepRef) { return "=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C," + stepRef + "," + crit() + ")"; };
+  const sumAll = function (extra) { return "SUMIFS(" + BD + "$D:$D," + crit(extra) + ")"; };
+  const newSales = function () { return sumAll(BD + "$I:$I,\"New Logo\"") + "+" + sumAll(BD + "$I:$I,\"Cross Sell\""); };
+
+  // KPIs (row 5 labels, row 6 values, row 7 notes)
+  const kpi = [["A", "Baseline", "=B11", "$#,##0", "2026 bookings that renew in the period"],
+    ["C", "Weighted forecast", "=B25", "$#,##0", "after risk weighting"],
+    ["E", "Gross retention", "=IFERROR(" + sumAll(BD + "$M:$M,\"Yes\"") + "/B11,\"\")", "0.0%", "baseline-tied lines / baseline"],
+    ["G", "Net retention excl. new sales", "=IFERROR((B25-(" + newSales() + "))/B11,\"\")", "0.0%", "adds existing clients' extra cohorts"],
+    ["I", "New sales (weighted)", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
+    ["K", "Lost logos", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
+  kpi.forEach(function (k) {
+    sh.getRange(k[0] + "5").setValue(k[1]).setFontColor("#666666").setFontSize(9);
+    sh.getRange(k[0] + "6").setFormula(k[2]).setNumberFormat(k[3]).setFontSize(16).setFontWeight("bold");
+    if (k[4]) sh.getRange(k[0] + "7").setValue(k[4]).setFontColor("#888888").setFontSize(8);
+  });
+  sh.getRange("K7").setFormula("=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline lost\"").setFontColor("#888888").setFontSize(8);
+
+  // bridge table
+  sh.getRange("A9").setFormula("=\"Baseline to weighted forecast: \"&$B$3&\" | \"&$E$3&\" | \"&$H$3").setFontWeight("bold").setFontSize(12);
+  sh.getRange("A10:G10").setValues([["Step", "Amount", "Running total", "Base", "Total", "Increase", "Decrease"]]).setFontWeight("bold").setBackground("#E7EDF6");
+  const rows = [["Baseline", "total"]].concat(steps.slice(1, steps.length - 1).map(function (s) { return [s, "delta"]; }))
+    .concat([["Forecast (full value)", "sub"], ["Risk weighting", "delta"], ["Weighted forecast", "sub"]]);
+  rows.forEach(function (r, i) {
+    const row = 11 + i;
+    sh.getRange("A" + row).setValue(r[0]);
+    if (r[1] === "sub") {
+      sh.getRange("B" + row).setFormula("=C" + (row - 1)); sh.getRange("C" + row).setFormula("=C" + (row - 1));
+      sh.getRange("D" + row).setValue(0); sh.getRange("E" + row).setFormula("=C" + row); sh.getRange("F" + row).setValue(0); sh.getRange("G" + row).setValue(0);
+      sh.getRange("A" + row + ":G" + row).setFontWeight("bold").setBackground("#F3F6FB");
+    } else if (r[1] === "total") {
+      sh.getRange("B" + row).setFormula(sumStep("$A" + row)); sh.getRange("C" + row).setFormula("=B" + row);
+      sh.getRange("D" + row).setValue(0); sh.getRange("E" + row).setFormula("=C" + row); sh.getRange("F" + row).setValue(0); sh.getRange("G" + row).setValue(0);
+      sh.getRange("A" + row + ":G" + row).setFontWeight("bold").setBackground("#F3F6FB");
+    } else {
+      sh.getRange("B" + row).setFormula(sumStep("$A" + row)); sh.getRange("C" + row).setFormula("=C" + (row - 1) + "+B" + row);
+      sh.getRange("D" + row).setFormula("=MIN(C" + (row - 1) + ",C" + row + ")"); sh.getRange("E" + row).setValue(0);
+      sh.getRange("F" + row).setFormula("=MAX(B" + row + ",0)"); sh.getRange("G" + row).setFormula("=MAX(-B" + row + ",0)");
+    }
+  });
+  const last = 10 + rows.length;               // 25
+  sh.getRange(11, 2, rows.length, 6).setNumberFormat("$#,##0;[Red]-$#,##0");
+  sh.getRange("A26").setValue("Steps: lost logos = baseline of clients we expect to lose; booked early = signed in the prior year; not expected this term = adjustments, one-time fees, active clients with nothing this term; moved out / in = same booking, different month; new sales = no baseline, New Logo / Cross Sell credit.").setFontColor("#888888").setFontSize(8);
+  const chart = sh.newChart().setChartType(Charts.ChartType.COLUMN)
+    .addRange(sh.getRange(10, 1, rows.length + 1, 1)).addRange(sh.getRange(10, 4, rows.length + 1, 4)).setNumHeaders(1)
+    .setPosition(9, 9, 0, 0)
+    .setOption("title", "Baseline to weighted forecast (selected period)")
+    .setOption("isStacked", true).setOption("legend", { position: "none" }).setOption("width", 820).setOption("height", 380)
+    .setOption("series", { 0: { color: "#FFFFFF", visibleInLegend: false }, 1: { color: "#1F4E79" }, 2: { color: "#2E7D32" }, 3: { color: "#C62828" } })
+    .setOption("vAxis", { format: "short" }).setOption("hAxis", { slantedText: true, slantedTextAngle: 40 }).build();
+  sh.insertChart(chart);
+
+  // lost logos
+  sh.getRange("A28").setFormula("=\"Lost logos: \"&K6&\" (\"&TEXT(-B12,\"$#,##0\")&\" of baseline)\"").setFontWeight("bold").setFontSize(12);
+  const gClause = "IF($E$3=\"All\",\"\",\" and E='\"&$E$3&\"'\")", cClause = "IF($H$3=\"All\",\"\",\" and F like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
+  const dClause = "\" and A>=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and A<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
+  sh.getRange("A29").setValue("By account (largest first); the CSM / group / period pickers above apply.").setFontColor("#888888").setFontSize(8);
+  sh.getRange("A30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, sum(D) where C='Lost logos'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" group by G, E, F order by sum(D) limit 40 label G 'Account', E 'Product group', F 'CSM', sum(D) 'Baseline lost $'\",1),\"No lost logos for this selection\")");
+  sh.getRange("D31:D70").setNumberFormat("$#,##0;[Red]-$#,##0");
+  // drill-down
+  sh.getRange("G28").setValue("Drill into a bridge step").setFontWeight("bold").setFontSize(12);
+  sh.getRange("G29").setValue("Step:").setFontWeight("bold");
+  sh.getRange("H29").setValue(pick(keep.step, steps, "Moved out (timing)")).setBackground("#FFF2CC").setFontWeight("bold");
+  dv(sh.getRange("H29"), sh.getRange(3, 24, steps.length, 1), true);
+  const orderDir = "IF(ISNUMBER(MATCH($H$29,{\"" + FY27_NEGATIVE_STEPS.join("\",\"") + "\"},0)),\"asc\",\"desc\")";
+  sh.getRange("G30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, D, I, J where C='\"&$H$29&\"'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" order by D \"&" + orderDir + "&\" limit 40 label G 'Account', E 'Product group', F 'CSM', D 'Amount', I 'Credit', J 'Category'\",1),\"Nothing in this step for this selection\")");
+  sh.getRange("J31:J70").setNumberFormat("$#,##0;[Red]-$#,##0");
+
+  // trends by month
+  sh.getRange("A72").setValue("Monthly trend (group and CSM pickers apply; actual bookings have no CSM, so they follow the group only)").setFontWeight("bold").setFontSize(12);
+  sh.getRange("A73:J73").setValues([["Month", "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "New sales", year - 2 + " actual", year - 1 + " actual", "Lost logos $", "Booked early $"]]).setFontWeight("bold").setBackground("#E7EDF6");
+  const gcrit = BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6";
+  for (let m = 0; m < 12; m++) {
+    const r = 74 + m;
+    sh.getRange("A" + r).setValue(new Date(year, m, 1)).setNumberFormat("mmm-yy");
+    const mc = BD + "$A:$A,$A" + r + "," + gcrit;
+    sh.getRange("B" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Baseline\"," + mc + ")");
+    sh.getRange("C" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + mc + ")");
+    sh.getRange("D" + r).setFormula("=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + mc + ")/B" + r + ",\"\")");
+    sh.getRange("F" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"New Logo\"," + mc + ")+SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"Cross Sell\"," + mc + ")");
+    sh.getRange("E" + r).setFormula("=IFERROR((C" + r + "-F" + r + ")/B" + r + ",\"\")");
+    sh.getRange("G" + r).setFormula("=SUMIFS(" + HS + "$C:$C," + HS + "$A:$A,EDATE($A" + r + ",-24)," + HS + "$B:$B,$S$5)");
+    sh.getRange("H" + r).setFormula("=SUMIFS(" + HS + "$C:$C," + HS + "$A:$A,EDATE($A" + r + ",-12)," + HS + "$B:$B,$S$5)");
+    sh.getRange("I" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + mc + ")");
+    sh.getRange("J" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Booked early (prior year)\"," + mc + ")");
+  }
+  sh.getRange("A86").setValue("Total").setFontWeight("bold");
+  ["B", "C", "F", "G", "H", "I", "J"].forEach(function (col) { sh.getRange(col + "86").setFormula("=SUM(" + col + "74:" + col + "85)").setFontWeight("bold"); });
+  sh.getRange("D86").setFormula("=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + BD + "$A:$A,\">=\"&DATE(" + year + ",1,1)," + BD + "$A:$A,\"<=\"&DATE(" + year + ",12,1)," + gcrit + ")/B86,\"\")").setFontWeight("bold");
+  sh.getRange("E86").setFormula("=IFERROR((C86-F86)/B86,\"\")").setFontWeight("bold");
+  sh.getRange("B74:C86").setNumberFormat("$#,##0"); sh.getRange("F74:J86").setNumberFormat("$#,##0;[Red]-$#,##0"); sh.getRange("D74:E86").setNumberFormat("0.0%");
+  const trend = sh.newChart().setChartType(Charts.ChartType.LINE)
+    .addRange(sh.getRange(73, 1, 13, 1)).addRange(sh.getRange(73, 3, 13, 1)).addRange(sh.getRange(73, 7, 13, 2)).setNumHeaders(1)
+    .setPosition(72, 12, 0, 0).setOption("title", "Weighted forecast vs the last two years' actual bookings (by month)")
+    .setOption("width", 640).setOption("height", 320).setOption("legend", { position: "bottom" })
+    .setOption("series", { 0: { color: "#1F4E79" }, 1: { color: "#9E9E9E" }, 2: { color: "#F9A825" } }).build();
+  sh.insertChart(trend);
+
+  // by product group and by CSM (period applies; the other picker is ignored so the table shows the whole picture)
+  const dim = function (startRow, title, labelCol, labels, otherCrit) {
+    sh.getRange("A" + startRow).setValue(title).setFontWeight("bold").setFontSize(12);
+    sh.getRange("A" + (startRow + 1) + ":G" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos", "Lost logos $"]]).setFontWeight("bold").setBackground("#E7EDF6");
+    labels.forEach(function (lab, i) {
+      const r = startRow + 2 + i;
+      const col = labelCol === "Product group" ? "$E:$E" : "$F:$F";
+      const colRef = BD + col;
+      const base = BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + colRef + ",$A" + r + (otherCrit ? "," + otherCrit : "");
+      sh.getRange("A" + r).setValue(lab);
+      sh.getRange("B" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Baseline\"," + base + ")");
+      sh.getRange("C" + r).setFormula("=SUMIFS(" + BD + "$D:$D," + base + ")");
+      sh.getRange("D" + r).setFormula("=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + base + ")/B" + r + ",\"\")");
+      sh.getRange("E" + r).setFormula("=IFERROR((C" + r + "-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"New Logo\"," + base + ")-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"Cross Sell\"," + base + "))/B" + r + ",\"\")");
+      const otherPick = labelCol === "Product group" ? "((($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0)" : "((($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0)";
+      sh.getRange("F" + r).setFormula("=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G," + BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4," + BD + (labelCol === "Product group" ? "$E$2:$E" : "$F$2:$F") + "=$A" + r + "," + otherPick + "))),0)");
+      sh.getRange("G" + r).setFormula("=-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + base + ")");
+    });
+    sh.getRange("B" + (startRow + 2) + ":C" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
+    sh.getRange("D" + (startRow + 2) + ":E" + (startRow + 1 + labels.length)).setNumberFormat("0.0%");
+    sh.getRange("G" + (startRow + 2) + ":G" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
+  };
+  dim(89, "By product group (period and CSM pickers apply)", "Product group", groups, BD + "$F:$F,$S$6");
+  dim(89 + groups.length + 4, "By CSM (period and group pickers apply)", "CSM", csms, BD + "$E:$E,$S$5");
+  // column widths
+  const widths = { A: 300, B: 110, C: 110, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90 };
+  Object.keys(widths).forEach(function (k) { sh.setColumnWidth(k.charCodeAt(0) - 64, widths[k]); });
+  sh.setFrozenRows(3);
+  sh.getRange("R2:X80").setFontColor("#999999").setFontSize(8);
+  ss.toast("Dashboard rebuilt (" + (result.bridge || []).length + " bridge rows).", "FY27 Forecast", 5);
   return sh;
 }
 
