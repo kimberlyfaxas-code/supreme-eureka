@@ -12,6 +12,18 @@
 function FY27_pad2_(n) { return (n < 10 ? "0" : "") + n; }
 
 /** Any date-ish value -> "YYYY-MM" or "" */
+/**
+ * Month of a crosstab "Transaction Date Group" cell. The raw Tableau export writes it as text like "Jan-24"; Google Sheets turns pasted text like that into a DATE
+ * (January 24th of the current year), which would put every month of 2024-2026 into the paste year. A date that is not the 1st of a month is therefore read back as "Mon-YY":
+ * the day number is the year. Real month-start dates and normal text labels are read as before.
+ */
+function FY27_crosstabMonth_(v) {
+  if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime()) && v.getDate() >= 20) {
+    return (2000 + v.getDate()) + "-" + FY27_pad2_(v.getMonth() + 1);
+  }
+  return FY27_monthKey_(v);
+}
+
 function FY27_monthKey_(v) {
   if (v === null || v === undefined || v === "") return "";
   if (Object.prototype.toString.call(v) === "[object Date]") {
@@ -190,7 +202,7 @@ function FY27_buildCreditEvents_(historyRows, baseRows, billToFull, otcRows, cfg
   (historyRows || []).forEach(function (r) {
     const l1 = FY27_str_(r["Crosstab Level 1"] || r["Crosstab Level 1 "]);
     const m = l1.match(/\(([A-Za-z0-9]{10,18})\)\s*$/);
-    const mo = FY27_monthKey_(r["Transaction Date Group"]);
+    const mo = FY27_crosstabMonth_(r["Transaction Date Group"]);
     if (!m || !mo) return;
     const bill = FY27_id15_(m[1]);
     const acct = billToFull[bill] || "B:" + bill;
@@ -357,7 +369,7 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
 function FY27_historyByMonth_(rawRows) {
   const sums = {};
   (rawRows || []).forEach(function (r) {
-    const mo = FY27_monthKey_(r["Transaction Date Group"]);
+    const mo = FY27_crosstabMonth_(r["Transaction Date Group"]);
     if (!mo) return;
     const g = FY27_str_(r["Crosstab Level 2"]).toUpperCase();
     const k = mo + "|" + g;
@@ -2116,7 +2128,7 @@ function FY27_historicalRetention_(rawRows, lastCompleteMonth, group) {
   const years = {};
   rawRows.forEach(function (r) {
     const l1 = FY27_str_(r["Crosstab Level 1"] || r["Crosstab Level 1 "]);
-    const mo = FY27_monthKey_(r["Transaction Date Group"]);
+    const mo = FY27_crosstabMonth_(r["Transaction Date Group"]);
     if (!l1 || !mo) return;
     if (group && FY27_str_(r["Crosstab Level 2"]).toUpperCase() !== String(group).toUpperCase()) return;
     const m = l1.match(/\(([A-Za-z0-9]{10,18})\)\s*$/);
@@ -2350,6 +2362,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

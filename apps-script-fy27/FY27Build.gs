@@ -134,6 +134,11 @@ function FY27_runOnce_() {
     const carry = carrySheet ? FY27_gridToRows_(carrySheet.getDataRange().getValues()) : { rows: [] };
     const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
     const rawHistory = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : [];       // booking history (credit policy, retention history)
+    if (rawHistory.length) {
+      const yrs = {};
+      rawHistory.forEach(function (r) { const m = FY27_crosstabMonth_(r["Transaction Date Group"]); if (m) yrs[m.slice(0, 4)] = true; });
+      if (Object.keys(yrs).length < 2) ss.toast("The booking history covers only " + Object.keys(yrs).join(", ") + ". If you pasted 2024-2026, format the 'Transaction Date Group' column as Plain text before pasting, otherwise Sheets turns Jan-24 into a date.", "FY27 Forecast", 15);
+    }
     const adjSheet = cfg.USE_ADJUSTMENTS_TAB ? ss.getSheetByName(cfg.SHEETS.ADJUSTMENTS) : null;   // optional: negative adjustments live here
     const adjustments = adjSheet ? FY27_gridToRows_(adjSheet.getDataRange().getValues()) : { rows: [] };
 

@@ -1560,4 +1560,12 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(out2.input.tableau[0]["FULL ID"], "0014u000025Pa84AAC");
   assert.strictEqual(out2.input.adjustments[0]["Student Org ID"], "0013b000025Na84AAC");
 }
+// 85. "Jan-24" pasted into Sheets becomes Jan 24 of the paste year: the day is the year
+{
+  assert.strictEqual(E.FY27_crosstabMonth_(new Date(2026, 0, 24)), "2024-01");
+  assert.strictEqual(E.FY27_crosstabMonth_(new Date(2026, 5, 25)), "2025-06");
+  assert.strictEqual(E.FY27_crosstabMonth_(new Date(2026, 11, 26)), "2026-12");
+  assert.strictEqual(E.FY27_crosstabMonth_(new Date(2025, 2, 1)), "2025-03", "a real month-start date is untouched");
+  assert.strictEqual(E.FY27_crosstabMonth_("Jun-26"), "2026-06");
+}
 console.log("all engine tests passed");
