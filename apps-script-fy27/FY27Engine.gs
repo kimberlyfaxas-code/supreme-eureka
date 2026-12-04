@@ -437,7 +437,8 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
     const rep = FY27_str_(r["Crosstab Level 5"]);
     if (rep) a.reps[rep] = (a.reps[rep] || 0) + Math.abs(v);
   });
-  const top = function (o) { return Object.keys(o).sort(function (x, y) { return o[y] - o[x] || (x < y ? -1 : 1); })[0] || ""; };
+  const top = function (o, sign) { return Object.keys(o).sort(function (x, y) { return sign * (o[y] - o[x]) || (x < y ? -1 : 1); })[0] || ""; };
+  const isZero = function (a) { return Math.abs(a.amount) < 0.005; };
   const plan = { year: baseYear, updates: [], inserts: [], notInCrosstab: [], nowZero: [], months: {}, duplicates: 0 };
   const bump = function (mo, which, v) { const m = plan.months[mo] || (plan.months[mo] = { old: 0, next: 0 }); m[which] += v; };
   const existing = {}, typeByBilling = {};
@@ -452,8 +453,10 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
     existing[key] = { row: r.__row, key: key, month: mo, old: old, type: FY27_str_(r["Prior Booking Type"]), r: r };
     bump(mo, "old", old);
   });
-  // Only the months being refreshed (the latest month on the tab onward) are changed. Older months differing from the crosstab are deliberate (test accounts left out,
-  // accounts remapped to another billing ID, one-time fixes), so they are reported, not touched; an account whose earlier months are all missing from the tab is skipped entirely.
+  // The baseline is the NET prior-year total: every non-zero account x group x product x month is a row, credits and reversals as negative rows (the engine keeps those in the
+  // baseline and forecasts them at $0). Only the months being refreshed (the latest month on the tab onward) change existing rows or add positive rows. Older months that differ are
+  // deliberate (test accounts left out, accounts remapped to another billing ID), so they are reported, not touched; an account whose earlier months are all missing from the tab is
+  // skipped. Older NEGATIVE lines (credits for earlier bookings) of accounts that are not skipped are added so the netting is complete.
   const months = Object.keys(existing).map(function (k) { return existing[k].month; }).sort();
   const from = months.length ? months[months.length - 1] : "";
   plan.from = from;
@@ -464,38 +467,43 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
   plan.skipped = {}; plan.olderDiff = 0;
   Object.keys(existing).forEach(function (k) {
     const x = existing[k], a = agg[k];
-    if (a && a.amount > 0 && x.month < from && Math.abs(FY27_round2_(a.amount) - x.old) >= 0.5) plan.olderDiff++;
+    if (a && !isZero(a) && x.month < from && Math.abs(FY27_round2_(a.amount) - x.old) >= 0.5) plan.olderDiff++;
     if (!a) { plan.notInCrosstab.push({ row: x.row, key: k, amount: x.old, month: x.month }); bump(x.month, "next", x.old); return; }
-    if (!(a.amount > 0)) { plan.nowZero.push({ row: x.row, key: k, oldAmount: x.old, newAmount: FY27_round2_(a.amount), month: x.month }); bump(x.month, "next", x.old); return; }
-    const nt = top(a.types), na = FY27_round2_(a.amount);
+    if (isZero(a)) { plan.nowZero.push({ row: x.row, key: k, oldAmount: x.old, newAmount: FY27_round2_(a.amount), month: x.month }); bump(x.month, "next", x.old); return; }
+    const nt = top(a.types, a.amount < 0 ? -1 : 1), na = FY27_round2_(a.amount);
     bump(x.month, "next", x.month >= from ? na : x.old);
     if (x.month >= from && (Math.abs(na - x.old) >= 0.5 || (nt && nt !== x.type))) {
       plan.updates.push({ row: x.row, key: k, account: a.label, group: a.group, product: a.product, month: a.month, oldAmount: x.old, newAmount: na, oldType: x.type, newType: nt || x.type });
     }
   });
+  const toInsert = {};
   Object.keys(agg).sort().forEach(function (k) {
     const a = agg[k];
-    if (existing[k] || !(a.amount > 0) || a.month < from) return;
+    if (existing[k] || isZero(a)) return;
+    if (a.month < from) { if (a.amount < 0 && !excludedAcct(a.billing)) toInsert[k] = true; return; }   // older: only the negative lines, of accounts that are not skipped
     if (excludedAcct(a.billing)) { const s = plan.skipped[a.billing] || (plan.skipped[a.billing] = { billing: a.billing, label: a.label, amount: 0, lines: 0 }); s.amount += FY27_round2_(a.amount); s.lines++; return; }
-    const na = FY27_round2_(a.amount);
+    toInsert[k] = true;
+  });
+  Object.keys(toInsert).forEach(function (k) {
+    const a = agg[k], na = FY27_round2_(a.amount);
     bump(a.month, "next", na);
-    plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps), customerType: typeByBilling[a.billing] || "Institutional", group: a.group, product: a.product,
-      baseMonth: a.month, forecastMonth: FY27_addMonths_(a.month, 12), amount: na, priorType: top(a.types) || "Renewal" });
+    plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps, 1), customerType: typeByBilling[a.billing] || "Institutional", group: a.group, product: a.product,
+      baseMonth: a.month, forecastMonth: FY27_addMonths_(a.month, 12), amount: na, priorType: top(a.types, a.amount < 0 ? -1 : 1) || "Renewal" });
   });
   // reconciliation: crosstab total -> baseline on the tab (every dollar of the difference explained)
   const R = FY27_round2_;
-  const rc = { crosstabTotal: 0, nonPositive: 0, positiveTotal: 0, inserts: 0, skippedRefreshMonths: 0, leftOffEarlier: 0, tabOnly: 0, tabNowNonPositive: 0, amountDiffs: 0 };
+  const rc = { crosstabTotal: 0, negativeLines: 0, inserts: 0, insertsNegative: 0, leftOff: 0, tabOnly: 0, tabNowZero: 0, amountDiffs: 0 };
   Object.keys(agg).forEach(function (k) {
     const a = agg[k]; rc.crosstabTotal += a.amount;
-    if (a.amount > 0) rc.positiveTotal += a.amount; else rc.nonPositive += a.amount;
-    if (a.amount > 0 && !existing[k]) { if (a.month < from) rc.leftOffEarlier += a.amount; else if (excludedAcct(a.billing)) rc.skippedRefreshMonths += a.amount; else rc.inserts += a.amount; }
+    if (a.amount < 0) rc.negativeLines += a.amount;
+    if (!existing[k] && !isZero(a)) { if (toInsert[k]) { rc.inserts += a.amount; if (a.amount < 0) rc.insertsNegative += a.amount; } else rc.leftOff += a.amount; }
   });
   Object.keys(existing).forEach(function (k) {
     const x = existing[k], a = agg[k];
-    if (!a) rc.tabOnly += x.old; else if (a.amount > 0) rc.amountDiffs += x.old - a.amount; else rc.tabNowNonPositive += x.old;
+    if (!a) rc.tabOnly += x.old; else if (isZero(a)) rc.tabNowZero += x.old; else rc.amountDiffs += x.old - a.amount;
   });
   Object.keys(rc).forEach(function (k) { rc[k] = R(rc[k]); });
-  rc.tabTotal = R(rc.positiveTotal - rc.inserts - rc.skippedRefreshMonths - rc.leftOffEarlier + rc.tabOnly + rc.tabNowNonPositive + rc.amountDiffs);
+  rc.tabTotal = R(rc.crosstabTotal - rc.inserts - rc.leftOff + rc.tabOnly + rc.tabNowZero + rc.amountDiffs);
   plan.recon = rc;
   plan.totals = { old: 0, next: 0 };
   Object.keys(plan.months).forEach(function (m) { plan.totals.old += plan.months[m].old; plan.totals.next += plan.months[m].next; });

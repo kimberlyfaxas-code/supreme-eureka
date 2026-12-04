@@ -207,7 +207,7 @@ assert.strictEqual(ovWrites.length, 0);
   const plan = { year: "2026", updates: [{ row: 3, key: "k", account: "A (1)", group: "G", product: "P", month: "2026-11", oldAmount: 5, newAmount: 9, oldType: "Renewal", newType: "Cross Sell" }],
     inserts: [{ key: "k2", label: "B (2)", billing: "2", salesRep: "Sam", customerType: "Institutional", group: "G", product: "P2", baseMonth: "2026-12", forecastMonth: "2027-12", amount: 7, priorType: "New Logo" }],
     notInCrosstab: [{ row: 4, key: "k3", amount: 1, month: "2026-01" }], nowZero: [], from: "2026-11", olderDiff: 0, skipped: { A9: { billing: "A9", label: "Test (A9)", amount: 3, lines: 1 } }, months: { "2026-11": { old: 5, next: 9 }, "2026-12": { old: 0, next: 7 } }, totals: { old: 5, next: 16 },
-    recon: { crosstabTotal: 100, nonPositive: -10, positiveTotal: 110, inserts: 7, skippedRefreshMonths: 3, leftOffEarlier: 2, tabOnly: 1, tabNowNonPositive: 0, amountDiffs: -1, tabTotal: 98 } };
+    recon: { crosstabTotal: 100, negativeLines: -10, inserts: 7, insertsNegative: -2, leftOff: 5, tabOnly: 1, tabNowZero: 0, amountDiffs: -1, tabTotal: 88 } };
   api.FY27_writeBaselineRefresh_(ss, plan);
   assert.ok(sheets[CFG.SHEETS.BASELINE_REFRESH].writes.length >= 1, "preview tab written");
   const tsh = sheets[CFG.SHEETS.TABLEAU] || (sheets[CFG.SHEETS.TABLEAU] = makeSheet(CFG.SHEETS.TABLEAU));

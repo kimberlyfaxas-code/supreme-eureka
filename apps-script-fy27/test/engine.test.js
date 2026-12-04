@@ -1589,7 +1589,9 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
     X("Beta U (A200)", "MED COURSE", "Step 2", "Renewal", "Sam", "Dec-26", "-50"),                                                                   // negative: not a baseline row
     X("Cee Col (A300)", "NURSING COURSE", "NCLEX RN", "Renewal", "Pat", "Nov-26", "100"), X("Cee Col (A300)", "NURSING COURSE", "NCLEX RN", "Cross Sell", "Pat", "Nov-26", "400"),   // dominant type Cross Sell
     X("Test Acct (A500)", "NURSING COURSE", "NCLEX RN", "New Logo", "Pat", "Mar-26", "50"), X("Test Acct (A500)", "NURSING COURSE", "NCLEX RN", "New Logo", "Pat", "Nov-26", "60"),   // left off the tab on purpose: its Nov row is not added
-    X("Acme RN (A100)", "NURSING COURSE", "Old Prod", "Renewal", "Pat", "Mar-26", "40")   // older month differs from the tab: reported only
+    X("Acme RN (A100)", "NURSING COURSE", "Old Prod", "Renewal", "Pat", "Mar-26", "40"),   // older month differs from the tab: reported only
+    X("Acme RN (A100)", "NURSING COURSE", "Old Prod2", "Renewal", "Pat", "Mar-26", "-25"),   // older negative line of an account on the tab: added (net total)
+    X("Test Acct (A500)", "NURSING COURSE", "NCLEX RN", "New Logo", "Pat", "Apr-26", "-5")   // older negative of a test account: left off
   ];
   const tab = [
     { __row: 2, "Billing ID": "A100", "Account Name with Billing ID": "Acme RN (A100)", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 800, "Prior Booking Type": "Renewal", "Customer Type": "3rd Party" },
@@ -1602,12 +1604,16 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const u1 = p.updates.filter((u) => u.row === 2)[0];
   assert.strictEqual(u1.newAmount, 1500); assert.strictEqual(u1.oldAmount, 800);
   assert.strictEqual(p.updates.filter((u) => u.row === 3)[0].newType, "Cross Sell");
-  assert.strictEqual(p.inserts.length, 1);
-  assert.strictEqual(p.inserts[0].billing, "A200"); assert.strictEqual(p.inserts[0].baseMonth, "2026-12"); assert.strictEqual(p.inserts[0].forecastMonth, "2027-12");
-  assert.strictEqual(p.inserts[0].salesRep, "Sam"); assert.strictEqual(p.inserts[0].priorType, "New Logo");
+  assert.strictEqual(p.inserts.length, 3);
+  const ins = p.inserts.filter((i) => i.billing === "A200" && i.amount === 300)[0];
+  assert.strictEqual(ins.baseMonth, "2026-12"); assert.strictEqual(ins.forecastMonth, "2027-12");
+  assert.strictEqual(ins.salesRep, "Sam"); assert.strictEqual(ins.priorType, "New Logo");
+  assert.ok(p.inserts.some((i) => i.billing === "A200" && i.amount === -50), "a credit in a refreshed month is a negative baseline row");
+  assert.ok(p.inserts.some((i) => i.billing === "A100" && i.amount === -25 && i.baseMonth === "2026-03"), "older negative of an account on the tab is added");
+  assert.ok(!p.inserts.some((i) => i.billing === "A500"), "test account lines are left off");
   assert.strictEqual(p.notInCrosstab.length, 1); assert.strictEqual(p.notInCrosstab[0].row, 4);
-  assert.strictEqual(p.months["2026-12"].next, 300);
-  assert.strictEqual(p.totals.next, 1500 + 500 + 70 + 10 + 300, "older months keep what is on the tab");
+  assert.strictEqual(p.months["2026-12"].next, 250);
+  assert.strictEqual(p.totals.next, 1500 + 500 + 70 + 10 + 300 - 50 - 25, "net: credits are baseline rows, older months keep what is on the tab");
   assert.strictEqual(p.from, "2026-11");
   assert.ok(Math.abs(p.recon.tabTotal - p.totals.old) < 0.01, "the reconciliation closes to the baseline on the tab: " + p.recon.tabTotal + " vs " + p.totals.old);
   assert.strictEqual(p.olderDiff, 1, "an older month that differs is reported, not changed");

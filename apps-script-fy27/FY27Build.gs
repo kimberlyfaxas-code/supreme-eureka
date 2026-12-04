@@ -586,17 +586,16 @@ function FY27_writeBaselineRefresh_(ss, plan) {
   add([]);
   if (plan.recon) {
     const rc = plan.recon, line = function (label, v, bold) { const r = add([label, "", FY27_round2_(v)]); fmt.push([r, 3, "$#,##0;[Red]-$#,##0"]); if (bold) boldRows.push(r); };
-    const hr = add(["Reconciliation: crosstab " + plan.year + " total to the baseline now on the tab"]); boldRows.push(hr);
-    line("Crosstab total (every row, as in the export)", rc.crosstabTotal, true);
-    line("+ Net-negative lines (credits / reversals): not baseline rows", -rc.nonPositive);
-    line("= Positive lines (what a baseline row can be)", rc.positiveTotal, true);
-    line("- New rows in the refreshed months, not on the tab yet (added by this step)", -rc.inserts);
-    line("- New-month rows of skipped accounts (test / remapped)", -rc.skippedRefreshMonths);
-    line("- Earlier-month lines left off the tab on purpose (test accounts, remapped billing IDs)", -rc.leftOffEarlier);
+    const hr = add(["Reconciliation: crosstab " + plan.year + " net total to the baseline on the tab"]); boldRows.push(hr);
+    line("Crosstab net total (every row, as in the export)", rc.crosstabTotal, true);
+    line("   of which credits / reversals (net-negative lines): included in the baseline as negative rows", rc.negativeLines);
+    line("- Rows this step adds (new months, plus older negative lines of accounts on the tab)", -rc.inserts);
+    line("- Lines left off on purpose (test accounts, remapped billing IDs, skipped accounts)", -rc.leftOff);
     line("+ Rows on the tab that are not in the crosstab (remapped billing IDs, manual)", rc.tabOnly);
-    line("+ Rows on the tab that are zero / negative in the crosstab now", rc.tabNowNonPositive);
+    line("+ Rows on the tab that net to zero in the crosstab now", rc.tabNowZero);
     line("+ Tab amount minus crosstab amount on matching rows (rows changed since the tab was pasted)", rc.amountDiffs);
     line("= Baseline on the tab now (this is what the dashboard baseline shows)", rc.tabTotal, true);
+    line("Baseline after this step", plan.totals.next, true);
     add([]);
   }
   const section = function (title, header, list, map, money) {
@@ -608,7 +607,7 @@ function FY27_writeBaselineRefresh_(ss, plan) {
   section("Existing rows that change", ["Tab row", "Account", "Product group", "Product", "Baseline month", "Amount now", "Amount after", "Booking type (now > after)"],
     plan.updates.slice().sort(function (a, b) { return Math.abs(b.newAmount - b.oldAmount) - Math.abs(a.newAmount - a.oldAmount); }),
     function (u) { return [u.row, u.account, u.group, u.product, u.month, u.oldAmount, u.newAmount, u.oldType + " > " + u.newType]; }, [6, 7]);
-  section("New rows added at the bottom", ["", "Account", "Product group", "Product", "Baseline month", "Amount", "Forecast month", "Booking type / sales rep"],
+  section("New rows added at the bottom (negative amounts are credits / reversals, kept in the baseline and not forecast)", ["", "Account", "Product group", "Product", "Baseline month", "Amount", "Forecast month", "Booking type / sales rep"],
     plan.inserts, function (i) { return ["", i.label, i.group, i.product, i.baseMonth, i.amount, i.forecastMonth, i.priorType + " / " + i.salesRep]; }, [6]);
   section("Accounts skipped: every earlier month of theirs is missing from the tab, so they were left out on purpose (test or remapped accounts). Their rows in the refreshed months are NOT added", ["", "Account", "", "", "", "Amount in crosstab", "Lines"],
     Object.keys(plan.skipped || {}).map(function (k) { return plan.skipped[k]; }), function (x) { return ["", x.label, "", "", "", FY27_round2_(x.amount), x.lines]; }, [6]);
