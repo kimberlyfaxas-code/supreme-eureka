@@ -721,7 +721,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!", HS = "'" + cfg.SHEETS.DASH_HISTORY + "'!";
   const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
   for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
-  for (let m = 0; m < 12; m++) periods.push([FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
+  for (let m = 0; m < 12; m++) periods.push(["Month: " + FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
   const groups = (cfg.PRODUCT_GROUPS || []).slice();
   const csms = Object.keys((result.bridge || []).reduce(function (m, x) { m[x.csm] = true; return m; }, {})).sort();
   const steps = FY27_BRIDGE_STEPS;
@@ -733,8 +733,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getRange("S5").setFormula("=IF($E$3=\"All\",\"*\",$E$3)");
   sh.getRange("S6").setFormula("=IF($H$3=\"All\",\"*\",$H$3)");
   sh.getRange(8, 18, 1, 3).setValues([["Period", "Start", "End"]]);
-  sh.getRange(9, 18, periods.length, 3).setValues(periods);
   sh.getRange(9, 18, periods.length, 1).setNumberFormat("@");
+  sh.getRange(9, 18, periods.length, 3).setValues(periods);
   sh.getRange(9, 19, periods.length, 2).setNumberFormat("mmm-yy");
   sh.getRange(2, 22, 1, 1).setValue("Groups");
   sh.getRange(3, 22, groups.length + 1, 1).setValues([["All"]].concat(groups.map(function (g) { return [g]; })));
@@ -747,6 +747,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getRange("A1").setValue("FY" + year + " forecast dashboard").setFontSize(16).setFontWeight("bold");
   sh.getRange("A2").setValue("Pick a period, product group and CSM in the yellow cells; everything below recalculates. Amounts are weighted unless a step says full value. Built " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMM d, yyyy h:mm a") + ".");
   sh.getRange("A3").setValue("Period"); sh.getRange("D3").setValue("Product group"); sh.getRange("G3").setValue("CSM");
+  sh.getRange("B3").setNumberFormat("@");
   sh.getRange("B3").setValue(pick(keep.period, periods.map(function (p) { return p[0]; }), periods[0][0]));
   sh.getRange("E3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
   sh.getRange("H3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
@@ -823,7 +824,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const gClause = "IF($E$3=\"All\",\"\",\" and E='\"&$E$3&\"'\")", cClause = "IF($H$3=\"All\",\"\",\" and F like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
   const dClause = "\" and A>=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and A<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
   sh.getRange("A29").setValue("By account and product group (largest first); 'Whole account lost' = nothing left to forecast for the account. Period / group / CSM pickers apply.").setFontColor("#888888").setFontSize(8);
-  sh.getRange("A30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, P, sum(D) where C='Lost logos'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" group by G, E, F, P order by sum(D) limit 40 label G 'Account', E 'Product group', F 'CSM', P 'Whole account lost?', sum(D) 'Baseline lost $'\",1),\"No lost logos for this selection\")");
+  sh.getRange("A30").setFormula("=IFERROR(QUERY(" + BD + "$A:$P,\"select G, E, F, P, sum(D) where C='Lost logos'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" group by G, E, F, P order by sum(D) limit 40 label G 'Account', E 'Product group', F 'CSM', P 'Whole account lost?', sum(D) 'Baseline lost $'\",1),\"No lost logos for this selection\")");
   sh.getRange("E31:E70").setNumberFormat("$#,##0;[Red]-$#,##0");
   // drill-down
   sh.getRange("G28").setValue("Drill into a bridge step").setFontWeight("bold").setFontSize(12);

@@ -211,6 +211,13 @@ assert.strictEqual(ovWrites.length, 0);
   const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");
   assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D/.test(fx), "bridge amounts are SUMIFS over Bridge Data");
   assert.ok(/QUERY\(/.test(fx) && /Lost logos/.test(fx), "lost logos list is a QUERY");
+  (d.formulaLog || []).map((x) => x[2]).filter((f) => /QUERY\(/.test(f)).forEach((f) => {
+    const rng = /Bridge Data'!\$A:\$([A-Z])/.exec(f);
+    const cols = (/\\?"select ([^"]*?) where/.exec(f) || [, ""])[1].match(/\b[A-Z]\b/g) || [];
+    assert.ok(rng && cols.every((c) => c <= rng[1]), "QUERY range covers every column it selects: " + f.slice(0, 60));
+  });
+  const pv = d.writes.filter((w) => w.r === 9 && w.c === 18);
+  assert.ok(!d.periodLabels || d.periodLabels.every((l) => !/^[A-Z][a-z]{2} \d{4}$/.test(l)), "month labels are not date-like");
   assert.ok(/UNIQUE\(FILTER/.test(fx), "lost logo count is distinct accounts");
   assert.ok(/\$S\$3/.test(fx) && /VLOOKUP/.test(fx), "period start / end come from the period table");
 }
