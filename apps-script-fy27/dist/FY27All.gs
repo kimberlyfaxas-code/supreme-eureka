@@ -550,20 +550,46 @@ const FY27_BRIDGE_STEPS = ["Baseline", "Lost logos", "Booked early (prior year)"
 
 function FY27_bridgeItems_(lines, ihpItems, cfg) {
   const items = [];
-  const year = cfg.FORECAST_YEAR;
   const base = function (L, month, step, amount, tied) {
     if (!amount || Math.abs(amount) < 0.005) return;
     if (!month) return;
     items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, csm: L.csm || "(none)", account: L.accountName,
       fullId: L.fullId, credit: L.credit || "", category: L.expectation, rating: L.rating, reason: L.reason, key: L.key, source: L.forecastSource });
   };
+  // one underlying piece: baseline P in its slot month, forecast F (weighted W) in month fm
+  const piece = function (L, fm, slot, P, F, W, category, reason, credit, isManual, source, tiedPiece) {
+    const meta = { productGroup: L.productGroup, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
+    if (P) base(meta, slot, "Baseline", P, true);
+    if (tiedPiece) {
+      if (category === "Not Expected" && F === 0) {
+        if (P) base(meta, slot, reason === "Lost" ? "Lost logos" : (reason === cfg.EARLY_BOOKED_REASON ? "Booked early (prior year)" : "Not expected this term"), -P, true);
+      } else if (P) {
+        if (slot !== fm) { base(meta, slot, "Moved out (timing)", -P, true); base(meta, fm, "Moved in (timing)", F, true); }
+        else base(meta, fm, "Price / volume variance", F - P, true);
+      } else base(meta, fm, "Price / volume variance", F, true);      // an extra cohort of a program that has a baseline row
+    } else if (F) {
+      const step = isManual ? "Manual adds" : source === cfg.SOURCES.CARRY ? "Carried in from prior year" : (credit === "New Logo" || credit === "Cross Sell") ? "New sales" : "Expansion (existing clients)";
+      base(meta, fm, step, F, false);
+    }
+    base(meta, fm, "Risk weighting", W - F, tiedPiece);
+  };
   (lines || []).forEach(function (L) {
     const fm = L.forecastMonth;
+    const c = L.calc;
+    // a CSM change of month / amount / category / reason is reflected at the line level; otherwise the underlying pieces are used
+    const unchanged = L.bridgeParts && L.bridgeParts.length && c && c.month === fm && c.amount === L.forecastAmount && c.category === L.expectation &&
+      (L.expectation !== "Not Expected" || c.reason === L.reason);
+    if (unchanged) {
+      L.bridgeParts.forEach(function (p) {
+        const tiedPiece = p.base !== 0 || (p.baseRow !== "" && p.segment !== "Additional predicted cohort" && !p.isManual && p.source !== cfg.SOURCES.CARRY);
+        piece(L, fm, p.slot, p.base, p.F, p.W, p.category, p.reason, p.credit, p.isManual, p.source, tiedPiece);
+      });
+      return;
+    }
     const parts = L.baselineParts && L.baselineParts.length ? L.baselineParts : [];
     const P = parts.reduce(function (t, p) { return t + p.amount; }, 0);
     const F = L.forecastAmount, W = L.weightedAmount;
     const tied = parts.length > 0;
-    // baseline side
     parts.forEach(function (p) { base(L, p.slot, "Baseline", p.amount, true); });
     let Pout = 0;
     if (tied) {
@@ -589,7 +615,15 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
     base(L, it.slot, "Baseline", it.amount, true);
     base(L, it.slot, "Not on active iHP list", -it.amount, true);
   });
-  items.forEach(function (x) { x.quarter = FY27_quarterOf_(x.month); });
+  // an account is a lost LOGO (not just a lost product line) when it has a lost step and nothing left to forecast across all its lines in the year
+  const acctForecast = {}, lostAccts = {};
+  (lines || []).forEach(function (L) { const k = L.accountName || L.fullId; acctForecast[k] = (acctForecast[k] || 0) + (Number(L.forecastAmount) || 0); });
+  items.forEach(function (x) { if (x.step === "Lost logos") lostAccts[x.account || x.fullId] = true; });
+  items.forEach(function (x) {
+    x.quarter = FY27_quarterOf_(x.month);
+    const k = x.account || x.fullId;
+    x.acctLost = lostAccts[k] && (acctForecast[k] || 0) < 0.005 ? "Yes" : "No";
+  });
   return items;
 }
 
@@ -2174,6 +2208,11 @@ function FY27_mergeLines_(parts, makeLine) {
     bpm[sm] = (bpm[sm] || 0) + Number(p.baselineAmount);
   });
   L.baselineParts = Object.keys(bpm).map(function (k) { return { slot: k, amount: FY27_round2_(bpm[k]) }; });
+  // what each underlying line contributed, so the bridge and the lost-logo count can see a partial loss inside a combined line (e.g. one Med product lost, another kept)
+  L.bridgeParts = parts.map(function (p) {
+    return { slot: p.slotMonth || p.forecastMonth, base: Number(p.baselineAmount) || 0, F: Number(p.forecastAmount) || 0, W: Number(p.weightedAmount) || 0, category: p.expectation, reason: p.reason,
+      credit: p.credit, isManual: !!p.isManual, source: p.forecastSource, baseRow: p.baseRow, segment: p.segment };
+  });
   L.catParts = partsBy("expectation", "(none)");
   L.segParts = partsBy("segment", "(cohort-backed or Tableau line)");
   L.partsFull = FY27_round2_(parts.reduce(function (t, p) { return t + (Number(p.forecastAmount) || 0); }, 0));
@@ -3060,7 +3099,7 @@ function FY27_writeBaselineReview_(ss, result) {
 
 /* ---------------- Dashboard ---------------- */
 
-const FY27_BD_HEADER = ["Month", "Quarter", "Step", "Amount", "Product Group", "CSM", "Account", "Full ID", "Credit Type", "Forecast Category", "Rating", "Not Expected Reason", "Tied to baseline", "Line Key", "Source"];
+const FY27_BD_HEADER = ["Month", "Quarter", "Step", "Amount", "Product Group", "CSM", "Account", "Full ID", "Credit Type", "Forecast Category", "Rating", "Not Expected Reason", "Tied to baseline", "Line Key", "Source", "Account fully lost"];
 const FY27_NEGATIVE_STEPS = ["Lost logos", "Booked early (prior year)", "Not expected this term", "Not on active iHP list", "Moved out (timing)", "Risk weighting"];
 const FY27_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -3071,7 +3110,7 @@ function FY27_writeBridgeData_(ss, result, rawHistory) {
   sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
   const out = [FY27_BD_HEADER];
   (result.bridge || []).forEach(function (x) {
-    out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source]);
+    out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source, x.acctLost || "No"]);
   });
   sh.getRange(1, 1, out.length, FY27_BD_HEADER.length).setValues(out);
   sh.getRange(1, 1, 1, FY27_BD_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
@@ -3161,13 +3200,14 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     ["E", "Gross retention", "=IFERROR(" + sumAll(BD + "$M:$M,\"Yes\"") + "/B11,\"\")", "0.0%", "baseline-tied lines / baseline"],
     ["G", "Net retention excl. new sales", "=IFERROR((B25-(" + newSales() + "))/B11,\"\")", "0.0%", "adds existing clients' extra cohorts"],
     ["I", "New sales (weighted)", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
-    ["K", "Lost logos", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
+    ["K", "Lost logos (whole accounts)", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$P$2:$P=\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", "nothing left to forecast for the account"],
+    ["M", "Accounts with a lost product line", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
   kpi.forEach(function (k) {
     sh.getRange(k[0] + "5").setValue(k[1]).setFontColor("#666666").setFontSize(9);
     sh.getRange(k[0] + "6").setFormula(k[2]).setNumberFormat(k[3]).setFontSize(16).setFontWeight("bold");
     if (k[4]) sh.getRange(k[0] + "7").setValue(k[4]).setFontColor("#888888").setFontSize(8);
   });
-  sh.getRange("K7").setFormula("=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline lost\"").setFontColor("#888888").setFontSize(8);
+  sh.getRange("M7").setFormula("=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline on lost lines\"").setFontColor("#888888").setFontSize(8);
 
   // bridge table
   sh.getRange("A9").setFormula("=\"Baseline to weighted forecast: \"&$B$3&\" | \"&$E$3&\" | \"&$H$3").setFontWeight("bold").setFontSize(12);
@@ -3204,19 +3244,19 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.insertChart(chart);
 
   // lost logos
-  sh.getRange("A28").setFormula("=\"Lost logos: \"&K6&\" (\"&TEXT(-B12,\"$#,##0\")&\" of baseline)\"").setFontWeight("bold").setFontSize(12);
+  sh.getRange("A28").setFormula("=\"Lost logos: \"&K6&\" whole accounts; \"&M6&\" accounts with a lost product line (\"&TEXT(-B12,\"$#,##0\")&\" of baseline)\"").setFontWeight("bold").setFontSize(12);
   const gClause = "IF($E$3=\"All\",\"\",\" and E='\"&$E$3&\"'\")", cClause = "IF($H$3=\"All\",\"\",\" and F like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
   const dClause = "\" and A>=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and A<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
-  sh.getRange("A29").setValue("By account (largest first); the CSM / group / period pickers above apply.").setFontColor("#888888").setFontSize(8);
-  sh.getRange("A30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, sum(D) where C='Lost logos'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" group by G, E, F order by sum(D) limit 40 label G 'Account', E 'Product group', F 'CSM', sum(D) 'Baseline lost $'\",1),\"No lost logos for this selection\")");
-  sh.getRange("D31:D70").setNumberFormat("$#,##0;[Red]-$#,##0");
+  sh.getRange("A29").setValue("By account and product group (largest first); 'Whole account lost' = nothing left to forecast for the account. Period / group / CSM pickers apply.").setFontColor("#888888").setFontSize(8);
+  sh.getRange("A30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, P, sum(D) where C='Lost logos'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" group by G, E, F, P order by sum(D) limit 40 label G 'Account', E 'Product group', F 'CSM', P 'Whole account lost?', sum(D) 'Baseline lost $'\",1),\"No lost logos for this selection\")");
+  sh.getRange("E31:E70").setNumberFormat("$#,##0;[Red]-$#,##0");
   // drill-down
   sh.getRange("G28").setValue("Drill into a bridge step").setFontWeight("bold").setFontSize(12);
   sh.getRange("G29").setValue("Step:").setFontWeight("bold");
   sh.getRange("H29").setValue(pick(keep.step, steps, "Moved out (timing)")).setBackground("#FFF2CC").setFontWeight("bold");
   dv(sh.getRange("H29"), sh.getRange(3, 24, steps.length, 1), true);
   const orderDir = "IF(ISNUMBER(MATCH($H$29,{\"" + FY27_NEGATIVE_STEPS.join("\",\"") + "\"},0)),\"asc\",\"desc\")";
-  sh.getRange("G30").setFormula("=IFERROR(QUERY(" + BD + "$A:$O,\"select G, E, F, D, I, J where C='\"&$H$29&\"'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" order by D \"&" + orderDir + "&\" limit 40 label G 'Account', E 'Product group', F 'CSM', D 'Amount', I 'Credit', J 'Category'\",1),\"Nothing in this step for this selection\")");
+  sh.getRange("G30").setFormula("=IFERROR(QUERY(" + BD + "$A:$P,\"select G, E, F, D, I, J where C='\"&$H$29&\"'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" order by D \"&" + orderDir + "&\" limit 40 label G 'Account', E 'Product group', F 'CSM', D 'Amount', I 'Credit', J 'Category'\",1),\"Nothing in this step for this selection\")");
   sh.getRange("J31:J70").setNumberFormat("$#,##0;[Red]-$#,##0");
 
   // trends by month
@@ -3252,7 +3292,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   // by product group and by CSM (period applies; the other picker is ignored so the table shows the whole picture)
   const dim = function (startRow, title, labelCol, labels, otherCrit) {
     sh.getRange("A" + startRow).setValue(title).setFontWeight("bold").setFontSize(12);
-    sh.getRange("A" + (startRow + 1) + ":G" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos", "Lost logos $"]]).setFontWeight("bold").setBackground("#E7EDF6");
+    sh.getRange("A" + (startRow + 1) + ":H" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos (whole accounts)", "Accounts with a lost line", "Lost $ (baseline)"]]).setFontWeight("bold").setBackground("#E7EDF6");
     labels.forEach(function (lab, i) {
       const r = startRow + 2 + i;
       const col = labelCol === "Product group" ? "$E:$E" : "$F:$F";
@@ -3264,12 +3304,17 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
       sh.getRange("D" + r).setFormula("=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + base + ")/B" + r + ",\"\")");
       sh.getRange("E" + r).setFormula("=IFERROR((C" + r + "-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"New Logo\"," + base + ")-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"Cross Sell\"," + base + "))/B" + r + ",\"\")");
       const otherPick = labelCol === "Product group" ? "((($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0)" : "((($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0)";
-      sh.getRange("F" + r).setFormula("=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G," + BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4," + BD + (labelCol === "Product group" ? "$E$2:$E" : "$F$2:$F") + "=$A" + r + "," + otherPick + "))),0)");
-      sh.getRange("G" + r).setFormula("=-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + base + ")");
+      const filt = function (whole) {
+        return "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G," + BD + "$C$2:$C=\"Lost logos\"," + (whole ? BD + "$P$2:$P=\"Yes\"," : "") + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4," +
+          BD + (labelCol === "Product group" ? "$E$2:$E" : "$F$2:$F") + "=$A" + r + "," + otherPick + "))),0)";
+      };
+      sh.getRange("F" + r).setFormula(filt(true));
+      sh.getRange("G" + r).setFormula(filt(false));
+      sh.getRange("H" + r).setFormula("=-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + base + ")");
     });
     sh.getRange("B" + (startRow + 2) + ":C" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
     sh.getRange("D" + (startRow + 2) + ":E" + (startRow + 1 + labels.length)).setNumberFormat("0.0%");
-    sh.getRange("G" + (startRow + 2) + ":G" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
+    sh.getRange("H" + (startRow + 2) + ":H" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
   };
   dim(89, "By product group (period and CSM pickers apply)", "Product group", groups, BD + "$F:$F,$S$6");
   dim(89 + groups.length + 4, "By CSM (period and group pickers apply)", "CSM", csms, BD + "$E:$E,$S$5");

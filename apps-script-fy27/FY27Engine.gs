@@ -276,20 +276,46 @@ const FY27_BRIDGE_STEPS = ["Baseline", "Lost logos", "Booked early (prior year)"
 
 function FY27_bridgeItems_(lines, ihpItems, cfg) {
   const items = [];
-  const year = cfg.FORECAST_YEAR;
   const base = function (L, month, step, amount, tied) {
     if (!amount || Math.abs(amount) < 0.005) return;
     if (!month) return;
     items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, csm: L.csm || "(none)", account: L.accountName,
       fullId: L.fullId, credit: L.credit || "", category: L.expectation, rating: L.rating, reason: L.reason, key: L.key, source: L.forecastSource });
   };
+  // one underlying piece: baseline P in its slot month, forecast F (weighted W) in month fm
+  const piece = function (L, fm, slot, P, F, W, category, reason, credit, isManual, source, tiedPiece) {
+    const meta = { productGroup: L.productGroup, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
+    if (P) base(meta, slot, "Baseline", P, true);
+    if (tiedPiece) {
+      if (category === "Not Expected" && F === 0) {
+        if (P) base(meta, slot, reason === "Lost" ? "Lost logos" : (reason === cfg.EARLY_BOOKED_REASON ? "Booked early (prior year)" : "Not expected this term"), -P, true);
+      } else if (P) {
+        if (slot !== fm) { base(meta, slot, "Moved out (timing)", -P, true); base(meta, fm, "Moved in (timing)", F, true); }
+        else base(meta, fm, "Price / volume variance", F - P, true);
+      } else base(meta, fm, "Price / volume variance", F, true);      // an extra cohort of a program that has a baseline row
+    } else if (F) {
+      const step = isManual ? "Manual adds" : source === cfg.SOURCES.CARRY ? "Carried in from prior year" : (credit === "New Logo" || credit === "Cross Sell") ? "New sales" : "Expansion (existing clients)";
+      base(meta, fm, step, F, false);
+    }
+    base(meta, fm, "Risk weighting", W - F, tiedPiece);
+  };
   (lines || []).forEach(function (L) {
     const fm = L.forecastMonth;
+    const c = L.calc;
+    // a CSM change of month / amount / category / reason is reflected at the line level; otherwise the underlying pieces are used
+    const unchanged = L.bridgeParts && L.bridgeParts.length && c && c.month === fm && c.amount === L.forecastAmount && c.category === L.expectation &&
+      (L.expectation !== "Not Expected" || c.reason === L.reason);
+    if (unchanged) {
+      L.bridgeParts.forEach(function (p) {
+        const tiedPiece = p.base !== 0 || (p.baseRow !== "" && p.segment !== "Additional predicted cohort" && !p.isManual && p.source !== cfg.SOURCES.CARRY);
+        piece(L, fm, p.slot, p.base, p.F, p.W, p.category, p.reason, p.credit, p.isManual, p.source, tiedPiece);
+      });
+      return;
+    }
     const parts = L.baselineParts && L.baselineParts.length ? L.baselineParts : [];
     const P = parts.reduce(function (t, p) { return t + p.amount; }, 0);
     const F = L.forecastAmount, W = L.weightedAmount;
     const tied = parts.length > 0;
-    // baseline side
     parts.forEach(function (p) { base(L, p.slot, "Baseline", p.amount, true); });
     let Pout = 0;
     if (tied) {
@@ -315,7 +341,15 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
     base(L, it.slot, "Baseline", it.amount, true);
     base(L, it.slot, "Not on active iHP list", -it.amount, true);
   });
-  items.forEach(function (x) { x.quarter = FY27_quarterOf_(x.month); });
+  // an account is a lost LOGO (not just a lost product line) when it has a lost step and nothing left to forecast across all its lines in the year
+  const acctForecast = {}, lostAccts = {};
+  (lines || []).forEach(function (L) { const k = L.accountName || L.fullId; acctForecast[k] = (acctForecast[k] || 0) + (Number(L.forecastAmount) || 0); });
+  items.forEach(function (x) { if (x.step === "Lost logos") lostAccts[x.account || x.fullId] = true; });
+  items.forEach(function (x) {
+    x.quarter = FY27_quarterOf_(x.month);
+    const k = x.account || x.fullId;
+    x.acctLost = lostAccts[k] && (acctForecast[k] || 0) < 0.005 ? "Yes" : "No";
+  });
   return items;
 }
 
@@ -1900,6 +1934,11 @@ function FY27_mergeLines_(parts, makeLine) {
     bpm[sm] = (bpm[sm] || 0) + Number(p.baselineAmount);
   });
   L.baselineParts = Object.keys(bpm).map(function (k) { return { slot: k, amount: FY27_round2_(bpm[k]) }; });
+  // what each underlying line contributed, so the bridge and the lost-logo count can see a partial loss inside a combined line (e.g. one Med product lost, another kept)
+  L.bridgeParts = parts.map(function (p) {
+    return { slot: p.slotMonth || p.forecastMonth, base: Number(p.baselineAmount) || 0, F: Number(p.forecastAmount) || 0, W: Number(p.weightedAmount) || 0, category: p.expectation, reason: p.reason,
+      credit: p.credit, isManual: !!p.isManual, source: p.forecastSource, baseRow: p.baseRow, segment: p.segment };
+  });
   L.catParts = partsBy("expectation", "(none)");
   L.segParts = partsBy("segment", "(cohort-backed or Tableau line)");
   L.partsFull = FY27_round2_(parts.reduce(function (t, p) { return t + (Number(p.forecastAmount) || 0); }, 0));

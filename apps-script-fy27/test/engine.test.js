@@ -1483,4 +1483,33 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
     { "Crosstab Level 2": "MED COURSE", "Transaction Date Group": "Mar-25", "Metric value Sales": "50" }]);
   assert.deepStrictEqual(h, [{ month: "2025-03", group: "MED COURSE", amount: 50 }, { month: "2026-03", group: "NURSING COURSE", amount: 800 }]);
 })();
+// 82. A partial loss inside a combined (Med) line is still a lost line; a whole-account loss is flagged separately; the bridge still closes
+(function () {
+  const M = (id, name, product, amt, extra) => tab(Object.assign({ "FULL ID": id, "Billing ID": "0013b00001" + id.slice(-5), "Account Name": name, "Product Group": "MED COURSE", "Product Name": product,
+    "Baseline Amount - Tableau": String(amt), "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027" }, extra || {}));
+  const PART = "0014u000025PART00001", FULL = "0014u000025FULL00001";
+  const tableau = [
+    M(PART, "Partial Med College", "Step 1 Live Online", 2000, { "Rating": "Black" }),          // black teach-out, no OTC rebooking -> Lost
+    M(PART, "Partial Med College", "Step 2 CK Institutional", 8000, { "Rating": "Black" }),     // has an OTC rebooking (cohort code) -> kept
+    M(FULL, "Gone Med College", "Step 1 Live Online", 3000, { "Rating": "Black" })              // nothing left -> whole account lost
+  ];
+  const O = [otc({ "Full ID": PART, "Product Group": "MED COURSE", "Product Name": "Step 2 CK Institutional", "Cohort Code (if present, then this is a rebooking)": "STEP2CODE", "cohort_name": "Step 2 Feb", "order_estimated_start_date": "2027-02-01", "Estimated or Actual Order Total": "8000" })];
+  const r = E.FY27_buildForecast({ tableau, otc: O, salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  const med = r.lines.filter((l) => l.accountName === "Partial Med College");
+  assert.strictEqual(med.length, 1, "Med products and categories are one combined line");
+  const lost = r.bridge.filter((x) => x.step === "Lost logos");
+  const lostFor = (name) => lost.filter((x) => x.account === name).reduce((t, x) => t + x.amount, 0);
+  assert.strictEqual(lostFor("Partial Med College"), -2000, "the lost product inside the combined line is counted: " + JSON.stringify(lost.map((x) => [x.account, x.amount])));
+  assert.strictEqual(lostFor("Gone Med College"), -3000);
+  const flag = (name) => lost.filter((x) => x.account === name).map((x) => x.acctLost)[0];
+  assert.strictEqual(flag("Partial Med College"), "No", "the account still has something to forecast");
+  assert.strictEqual(flag("Gone Med College"), "Yes", "nothing left to forecast: a lost logo");
+  const sum = r.bridge.reduce((t, x) => t + x.amount, 0), w = r.lines.reduce((t, l) => t + l.weightedAmount, 0);
+  assert.ok(Math.abs(sum - w) < 0.05, "bridge still closes: " + sum + " vs " + w);
+  // a CSM change on the combined line falls back to line-level treatment and still closes
+  const ov = [{ "Line Key": med[0].key, "Override Amount": "5000" }];
+  const r2 = E.FY27_buildForecast({ tableau, otc: O, salesforce: [], overrides: ov, adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  const sum2 = r2.bridge.reduce((t, x) => t + x.amount, 0), w2 = r2.lines.reduce((t, l) => t + l.weightedAmount, 0);
+  assert.ok(Math.abs(sum2 - w2) < 0.05, "closes with an override: " + sum2 + " vs " + w2);
+})();
 console.log("all engine tests passed");

@@ -140,7 +140,10 @@ product group (from the raw crosstab). The `Dashboard` tab is formulas over thos
 - **Lost logos**: count and a ranked list by account (period / group / CSM apply). **Drill into a bridge step**: pick any step and see the accounts behind it, largest first.
 - **Trends**: month by month baseline, weighted forecast, gross / net retention, new sales, lost $, booked early $, next to the last two years' actual bookings (a line chart).
 - **By product group** and **by CSM** tables.
-A lost logo is a baseline line set to Not Expected with reason Lost (the engine does this for black-rated teach-outs; a CSM does it on the CSM tab). The booked-early step needs the data to be pulled before January.
+A **lost line** is a baseline line set to Not Expected with reason Lost (the engine does this for black-rated teach-outs; a CSM does it on the CSM tab). The bridge is built from the pieces inside each combined
+(Med / Allied / iHP) line, so one lost product inside a line that is otherwise kept is still shown as lost. Two counts: **Lost logos (whole accounts)** = accounts with a lost line and nothing left to forecast across
+all their lines in the year (`Account fully lost` column on `Bridge Data`); **Accounts with a lost product line** = any account with a lost line, even if it keeps other products. If a CSM changes a line's month,
+amount, category or reason on the CSM tab, that line is bridged as a whole (its pieces are no longer valid). The booked-early step needs the data to be pulled before January.
 
 ## Sales credit: New Logo / Cross Sell / Renewal (`TAG_CREDIT`, `Credit Type` column)
 Kaplan's policy: the **first 12 months** of a product group earn New Logo or Cross Sell credit, and an account needs **18+ months since its last booking of that group** to earn it again (a client
