@@ -573,7 +573,7 @@ function FY27_writeBaselineRefresh_(ss, plan) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.BASELINE_REFRESH) || ss.insertSheet(cfg.SHEETS.BASELINE_REFRESH);
   sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
-  const rows = [], fmt = [];
+  const rows = [], fmt = [], boldRows = [];
   const add = function (r) { while (r.length < 8) r.push(""); rows.push(r); return rows.length; };
   add(["Baseline refresh preview (" + plan.year + " bookings from the crosstab). Nothing is changed until you answer Yes. Only months from " + (plan.from || "the latest month on the tab") + " onward are refreshed; earlier months are left as they are" + (plan.olderDiff ? " (" + plan.olderDiff + " earlier rows differ from the crosstab)" : "") + "."]);
   add(["Rows changed", plan.updates.length, "Rows added", plan.inserts.length, "Rows left as they are (not in crosstab)", plan.notInCrosstab.length, "Existing rows now zero / negative in crosstab", plan.nowZero.length]);
@@ -584,6 +584,21 @@ function FY27_writeBaselineRefresh_(ss, plan) {
   let r0 = add(["Total", FY27_round2_(plan.totals.old), FY27_round2_(plan.totals.next), FY27_round2_(plan.totals.next - plan.totals.old)]);
   fmt.push([r0, 2, "$#,##0"], [r0, 3, "$#,##0"], [r0, 4, "$#,##0;[Red]-$#,##0"]);
   add([]);
+  if (plan.recon) {
+    const rc = plan.recon, line = function (label, v, bold) { const r = add([label, "", FY27_round2_(v)]); fmt.push([r, 3, "$#,##0;[Red]-$#,##0"]); if (bold) boldRows.push(r); };
+    const hr = add(["Reconciliation: crosstab " + plan.year + " total to the baseline now on the tab"]); boldRows.push(hr);
+    line("Crosstab total (every row, as in the export)", rc.crosstabTotal, true);
+    line("+ Net-negative lines (credits / reversals): not baseline rows", -rc.nonPositive);
+    line("= Positive lines (what a baseline row can be)", rc.positiveTotal, true);
+    line("- New rows in the refreshed months, not on the tab yet (added by this step)", -rc.inserts);
+    line("- New-month rows of skipped accounts (test / remapped)", -rc.skippedRefreshMonths);
+    line("- Earlier-month lines left off the tab on purpose (test accounts, remapped billing IDs)", -rc.leftOffEarlier);
+    line("+ Rows on the tab that are not in the crosstab (remapped billing IDs, manual)", rc.tabOnly);
+    line("+ Rows on the tab that are zero / negative in the crosstab now", rc.tabNowNonPositive);
+    line("+ Tab amount minus crosstab amount on matching rows (rows changed since the tab was pasted)", rc.amountDiffs);
+    line("= Baseline on the tab now (this is what the dashboard baseline shows)", rc.tabTotal, true);
+    add([]);
+  }
   const section = function (title, header, list, map, money) {
     if (!list.length) return;
     add([title + " (" + list.length + (list.length > 300 ? ", first 300 shown" : "") + ")"]); const h = add(header);
@@ -603,6 +618,7 @@ function FY27_writeBaselineRefresh_(ss, plan) {
     plan.nowZero, function (x) { return [x.row, x.key, "", "", "", x.oldAmount, x.newAmount]; }, [6, 7]);
   sh.getRange(1, 1, rows.length, 8).setValues(rows);
   fmt.forEach(function (f) { sh.getRange(f[0], f[1], 1, 1).setNumberFormat(f[2]); });
+  boldRows.forEach(function (r) { sh.getRange(r, 1, 1, 3).setFontWeight("bold"); });
   sh.getRange(1, 1).setFontWeight("bold").setFontSize(12);
   sh.getRange(4, 1, 1, 4).setFontWeight("bold").setBackground("#E7EDF6");
   sh.setColumnWidth(1, 90); sh.setColumnWidth(2, 260); sh.setColumnWidth(3, 130); sh.setColumnWidth(4, 220);

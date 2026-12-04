@@ -198,7 +198,7 @@ Baseline Tags are keyed on the row's amount, so tags on rows whose amount change
 When there is no separate Tableau baseline pull, the crosstab is the source. `Tableau Bookings Data` is the prior year's crosstab summed per account x product group x product x month (positive sums only; Prior Booking Type = the largest booking type; Next Booking Type = Renewal; Forecast Month = baseline month + 12).
 The menu step plans the refresh, writes it to the `Baseline Refresh` tab (baseline $ by month before / after, every changed and added row) and applies it only after a Yes. It never deletes. Only months from the latest month on the tab onward are refreshed:
 older months that differ are deliberate (test accounts left out, accounts remapped to another billing ID) and are left alone, and an account whose earlier months are all missing from the tab is skipped. Rows on the tab that the crosstab no longer supports are listed and left as they are.
-Paste the new full crosstab first, run the step, then Build / refresh forecast.
+The preview tab also reconciles the crosstab's total to the baseline on the tab line by line (net-negative lines are not baseline rows; test / remapped accounts and months not yet refreshed explain the rest), so the dashboard baseline can always be tied back to the export. Paste the new full crosstab first, run the step, then Build / refresh forecast.
 
 ## Retention by product group (`Retention by Group` tab)
 The Review tab's retention models are overall rates, so a weak group (e.g. Med) hides inside them. `Retention by Group` repeats the comparison per product group (`PRODUCT_GROUPS`):

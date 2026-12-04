@@ -482,6 +482,21 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
     plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps), customerType: typeByBilling[a.billing] || "Institutional", group: a.group, product: a.product,
       baseMonth: a.month, forecastMonth: FY27_addMonths_(a.month, 12), amount: na, priorType: top(a.types) || "Renewal" });
   });
+  // reconciliation: crosstab total -> baseline on the tab (every dollar of the difference explained)
+  const R = FY27_round2_;
+  const rc = { crosstabTotal: 0, nonPositive: 0, positiveTotal: 0, inserts: 0, skippedRefreshMonths: 0, leftOffEarlier: 0, tabOnly: 0, tabNowNonPositive: 0, amountDiffs: 0 };
+  Object.keys(agg).forEach(function (k) {
+    const a = agg[k]; rc.crosstabTotal += a.amount;
+    if (a.amount > 0) rc.positiveTotal += a.amount; else rc.nonPositive += a.amount;
+    if (a.amount > 0 && !existing[k]) { if (a.month < from) rc.leftOffEarlier += a.amount; else if (excludedAcct(a.billing)) rc.skippedRefreshMonths += a.amount; else rc.inserts += a.amount; }
+  });
+  Object.keys(existing).forEach(function (k) {
+    const x = existing[k], a = agg[k];
+    if (!a) rc.tabOnly += x.old; else if (a.amount > 0) rc.amountDiffs += x.old - a.amount; else rc.tabNowNonPositive += x.old;
+  });
+  Object.keys(rc).forEach(function (k) { rc[k] = R(rc[k]); });
+  rc.tabTotal = R(rc.positiveTotal - rc.inserts - rc.skippedRefreshMonths - rc.leftOffEarlier + rc.tabOnly + rc.tabNowNonPositive + rc.amountDiffs);
+  plan.recon = rc;
   plan.totals = { old: 0, next: 0 };
   Object.keys(plan.months).forEach(function (m) { plan.totals.old += plan.months[m].old; plan.totals.next += plan.months[m].next; });
   return plan;

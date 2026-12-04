@@ -1609,6 +1609,7 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(p.months["2026-12"].next, 300);
   assert.strictEqual(p.totals.next, 1500 + 500 + 70 + 10 + 300, "older months keep what is on the tab");
   assert.strictEqual(p.from, "2026-11");
+  assert.ok(Math.abs(p.recon.tabTotal - p.totals.old) < 0.01, "the reconciliation closes to the baseline on the tab: " + p.recon.tabTotal + " vs " + p.totals.old);
   assert.strictEqual(p.olderDiff, 1, "an older month that differs is reported, not changed");
   assert.ok(p.skipped.A500 && p.skipped.A500.amount === 60, "an account whose earlier months are not on the tab is skipped");
   assert.strictEqual(p.inserts.filter((i) => i.billing === "A500").length, 0);
