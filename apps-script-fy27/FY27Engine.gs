@@ -377,6 +377,46 @@ function FY27_idFromUrl_(url) {
   return m ? m[1] : "";
 }
 
+/* ---------------- Salesforce attributes ---------------- */
+
+const FY27_SF_FIELDS = ["FULL ID", "Rating", "Client Category", "Client Sub-Category", "Billing State/Province", "Account Owner", "Client Success Manager", "Parent Account", "Billing Country", "Parent Account ID", "Account Record Type"];
+
+/**
+ * The Tableau and Adjustments tabs get their account attributes (FULL ID, Rating, CSM, ...) from a lookup formula into the Salesforce tab. When the Salesforce export changes column order
+ * (or the lookup is lost) those cells come back blank and nothing matches. This fills every BLANK attribute straight from the Salesforce rows (by billing / student org ID, then by FULL ID),
+ * so the forecast does not depend on the lookup columns. Cells that already have a value are never changed. Returns copies of the rows.
+ */
+function FY27_fillFromSalesforce_(input) {
+  const sf = input.salesforce || [];
+  const out = { input: input, filled: 0, rows: 0 };
+  if (!sf.length) return out;
+  const byOrg = {}, byFull = {};
+  sf.forEach(function (r) {
+    const o = FY27_id15_(r["Student Org Id"] || r["Student Org ID"] || r["Billing ID"]), f = FY27_id15_(r["FULL ID"]);
+    if (o && !byOrg[o]) byOrg[o] = r;
+    if (f && !byFull[f]) byFull[f] = r;
+  });
+  const fix = function (rows, idCols) {
+    return (rows || []).map(function (r) {
+      let hit = null;
+      for (let i = 0; i < idCols.length && !hit; i++) { const k = FY27_id15_(r[idCols[i]]); if (k) hit = byOrg[k] || byFull[k] || null; }
+      if (!hit) { const k = FY27_id15_(r["FULL ID"]); if (k) hit = byFull[k] || null; }
+      if (!hit) return r;
+      let copy = null;
+      FY27_SF_FIELDS.forEach(function (f) {
+        if (FY27_str_(r[f]) === "" && FY27_str_(hit[f]) !== "") { if (!copy) copy = Object.assign({}, r); copy[f] = hit[f]; out.filled++; }
+      });
+      if (copy) out.rows++;
+      return copy || r;
+    });
+  };
+  const ni = Object.assign({}, input);
+  ni.tableau = fix(input.tableau, ["Billing ID"]);
+  ni.adjustments = fix(input.adjustments, ["Student Org ID", "Billing ID"]);
+  out.input = ni;
+  return out;
+}
+
 /* ---------------- account merges ---------------- */
 
 /**
@@ -616,6 +656,8 @@ function FY27_buildHistory_(otc, cfg) {
  * @return {{lines:Array, review:Array, writeback:Object, coverage:Array, stats:Object}}
  */
 function FY27_buildForecast(input, cfg) {
+  const sfFill = FY27_fillFromSalesforce_(input);
+  input = sfFill.input;
   const mergeApplied = FY27_applyMerges_(input);
   input = mergeApplied.input;
   const year = cfg.FORECAST_YEAR;
@@ -1754,6 +1796,7 @@ function FY27_buildForecast(input, cfg) {
       earlyBooked: earlyBooked,
       ihpIgnored: ihpIgnored,
       otcExcluded: otcExcluded,
+      sfFilled: { cells: sfFill.filled, rows: sfFill.rows },
       otcTagStatus: otcTagStatus,
       baselineRemoved: baselineRemoved,
       baselineTagStatus: baselineTagStatus,
@@ -2300,6 +2343,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

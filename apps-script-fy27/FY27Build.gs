@@ -89,7 +89,20 @@ const FY27_FORECAST_COLUMNS = [
 ];
 
 /** Entry point. */
+/** Menu entry. Google sometimes drops a spreadsheet call while the file is busy recalculating (e.g. right after a big paste); that is retried, anything else is raised as is. */
 function FY27_run() {
+  const transient = /Service Spreadsheets failed|Service error: Spreadsheets|Service unavailable|Internal error/i;
+  for (let attempt = 1; ; attempt++) {
+    try { FY27_runOnce_(); return; }
+    catch (err) {
+      if (attempt >= 3 || !transient.test(String(err && err.message))) throw err;
+      try { SpreadsheetApp.getActive().toast("Google dropped a spreadsheet call (the file is busy); retrying " + attempt + " of 2...", "FY27 Forecast", 10); } catch (x) { /* toast is a bonus */ }
+      Utilities.sleep(8000 * attempt);
+    }
+  }
+}
+
+function FY27_runOnce_() {
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(30000)) throw new Error("Another refresh is running. Try again in 30 seconds.");
   try {
@@ -271,6 +284,7 @@ function FY27_writeReview_(ss, result, retention) {
   r = add(["iHP active-account list", ih.active ? ih.activeAccounts + " IDs on the list" : "tab empty: no filtering", "iHP lines ignored (account not on the list)", ih.lines || 0, "Baseline $ ignored", ih.baseline || 0]);
   fmt.push([r, 4, "#,##0"], [r, 6, "$#,##0"]);
   if (ih.active && (ih.notFound || []).length) add(["iHP list accounts not found in the data (name/ID mismatch, or no bookings)", ih.notFound.length, ih.notFound.slice(0, 12).join("; ")]);
+  if (s.sfFilled && s.sfFilled.cells) { r = add(["Baseline / adjustment cells filled from the Salesforce tab (lookup columns on those tabs were blank)", s.sfFilled.cells + " cells", "Rows", s.sfFilled.rows, "Check the XLOOKUP on the Tableau Bookings Data and Adjustments tabs matches the Salesforce column order"]); }
   const ox = s.otcExcluded || {};
   const otcNF = Object.keys(s.otcTagStatus || {}).filter(function (k) { return s.otcTagStatus[k] === "Not found"; }).length;
   r = add(["OTC cohorts excluded by tag (tab '" + FY27_CFG.SHEETS.OTC_REVIEW + "')", (ox.rows || 0) + " rows", "Value $", ox.value || 0, "OTC tags NOT matched", otcNF]);

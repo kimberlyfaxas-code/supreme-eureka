@@ -181,6 +181,11 @@ Tags (`OTC_TAGS`): the four *exclude* tags (bad data, duplicate order, test / pl
 *Checked - correct* is a note only. Excluded rows stay on the tab, greyed, with their tag and comment, so the information is kept. Edits are saved to `OTC Tags` as they are typed and applied at the next refresh; clear the cell to undo.
 Rows are keyed on the OTC order id (`order_enrollment_id`), else on full ID + cohort + month + total + product (+ a count for identical repeats), so a tag survives a re-paste of the export; a tag whose row changed shows `NOT FOUND` on `OTC Tags` and in the Review count.
 
+## Refreshing the Salesforce export
+The Tableau Bookings Data and Adjustments tabs get FULL ID, Rating, CSM, owner, parent and so on from an XLOOKUP into the Salesforce tab, which depends on the export's column ORDER. If a new export has a different order those cells come back blank and nothing matches
+(OTC cohorts matched to baseline = 0, ratings missing). The build now fills any BLANK attribute straight from the Salesforce rows (billing / student org ID, then FULL ID, by header name, never overwriting a value), and the Review tab says how many cells it filled.
+To make the two tabs themselves show the values again, paste the XLOOKUP for the current column order into the first row of each and fill down. The build also retries a Google "Service Spreadsheets failed" error up to twice.
+
 ## Retention by product group (`Retention by Group` tab)
 The Review tab's retention models are overall rates, so a weak group (e.g. Med) hides inside them. `Retention by Group` repeats the comparison per product group (`PRODUCT_GROUPS`):
 a one-line-per-group summary on top (baseline $, predicted gross / net / confirmed-only retention from the current model, actual gross retention for the last two year pairs from the raw Tableau

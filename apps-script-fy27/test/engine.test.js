@@ -1538,4 +1538,21 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(r.stats.otcTagStatus["O:nope"], "Not found");
   assert.strictEqual(r.stats.otcTagStatus["O:1002"], "Applied");
 })();
+
+// 84. the Salesforce export changed column order: the lookup columns on the Tableau / Adjustments tabs are blank. Attributes come straight from the Salesforce rows.
+{
+  const sf = [{ "Account Name": "Acme RN", "Rating": "Green", "Client Success Manager": "Pat Lee", "Account Owner": "Sam Roe", "FULL ID": "0014u000025Pa84AAC", "Student Org Id": "0013b000025Na84AAC", "Client Category": "Nursing" }];
+  const out = E.FY27_fillFromSalesforce_({
+    salesforce: sf,
+    tableau: [{ "Billing ID": "0013b000025Na84AAC", "FULL ID": "", "Rating": "", "Client Success Manager": "", "Account Owner": "Keep Me" }, { "Billing ID": "0013b000025Nzzz", "FULL ID": "" }],
+    adjustments: [{ "Student Org ID": "0013b000025Na84AAC", "FULL ID": "", "Rating": "" }]
+  });
+  assert.strictEqual(out.input.tableau[0]["FULL ID"], "0014u000025Pa84AAC");
+  assert.strictEqual(out.input.tableau[0]["Rating"], "Green");
+  assert.strictEqual(out.input.tableau[0]["Client Success Manager"], "Pat Lee");
+  assert.strictEqual(out.input.tableau[0]["Account Owner"], "Keep Me", "a value already on the row is never changed");
+  assert.strictEqual(out.input.tableau[1]["FULL ID"], "", "no Salesforce row, nothing filled");
+  assert.strictEqual(out.input.adjustments[0]["FULL ID"], "0014u000025Pa84AAC");
+  assert.ok(out.filled >= 5);
+}
 console.log("all engine tests passed");
