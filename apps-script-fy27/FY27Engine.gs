@@ -419,8 +419,12 @@ function FY27_idFromUrl_(url) {
  * no longer supports (reported, left alone). Pure: nothing is written here.
  * history: crosstab rows; tableauRows: rows of the Tableau tab (with __row).
  */
-function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
+function FY27_planBaselineRefresh_(history, tableauRows, cfg, merges) {
   const baseYear = String(cfg.FORECAST_YEAR - 1);
+  // Account Merges: both sides are keyed on the Into account, so a booking sitting under the old ID on the tab and the new ID in the crosstab (or the reverse) is the same row
+  const mergeMap = {};
+  (merges || []).forEach(function (m) { const f = FY27_id15_(m["From ID"]), i = FY27_str_(m["Into ID"]); if (f && i && f !== FY27_id15_(i)) mergeMap[f] = i; });
+  const resolve = function (id) { let cur = FY27_str_(id); for (let n = 0; n < 10; n++) { const nx = mergeMap[FY27_id15_(cur)]; if (!nx) break; cur = nx; } return FY27_id15_(cur); };
   const bill = function (label) { const m = /\(([^()]+)\)\s*$/.exec(FY27_str_(label)); return m ? m[1].trim() : FY27_str_(label); };
   const agg = {};
   (history || []).forEach(function (r) {
@@ -428,8 +432,9 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
     if (!mo || mo.slice(0, 4) !== baseYear) return;
     const label = FY27_str_(r["Crosstab Level 1"]), group = FY27_str_(r["Crosstab Level 2"]), product = FY27_str_(r["Crosstab Level 3"]);
     if (!label || !group) return;
-    const key = bill(label) + "|" + group + "|" + product + "|" + mo;
-    const a = agg[key] || (agg[key] = { key: key, label: label, billing: bill(label), group: group, product: product, month: mo, amount: 0, types: {}, reps: {} });
+    const rb = resolve(bill(label));
+    const key = rb + "|" + group + "|" + product + "|" + mo;
+    const a = agg[key] || (agg[key] = { key: key, label: label, billing: bill(label), rb: rb, group: group, product: product, month: mo, amount: 0, types: {}, reps: {} });
     const v = FY27_num_(r["Metric value Sales"]);
     a.amount += v;
     const t = FY27_str_(r["Crosstab Level 4"]);
@@ -445,12 +450,12 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
   (tableauRows || []).forEach(function (r) {
     const mo = FY27_monthKey_(r["Baseline Booking Month - Tableau"]);
     if (!mo) return;
-    const b = FY27_str_(r["Billing ID"]) || bill(r["Account Name with Billing ID"]);
+    const b = resolve(FY27_str_(r["Billing ID"]) || bill(r["Account Name with Billing ID"]));
     if (b && FY27_str_(r["Customer Type"])) typeByBilling[b] = FY27_str_(r["Customer Type"]);
     const key = b + "|" + FY27_str_(r["Product Group"]) + "|" + FY27_str_(r["Product Name"]) + "|" + mo;
     const old = FY27_num_(r["Baseline Amount - Tableau"]);
-    if (existing[key]) { plan.duplicates++; bump(mo, "old", old); return; }
-    existing[key] = { row: r.__row, key: key, month: mo, old: old, type: FY27_str_(r["Prior Booking Type"]), r: r };
+    if (existing[key]) { plan.duplicates++; existing[key].dup += old; bump(mo, "old", old); return; }   // two tab rows on one key (e.g. an account and the one merged into it): they count together
+    existing[key] = { row: r.__row, key: key, month: mo, old: old, dup: 0, type: FY27_str_(r["Prior Booking Type"]), r: r };
     bump(mo, "old", old);
   });
   // The baseline is the NET prior-year total: every non-zero account x group x product x month is a row, credits and reversals as negative rows (the engine keeps those in the
@@ -462,32 +467,32 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
   plan.from = from;
   const onTab = {}, earlier = {};
   Object.keys(existing).forEach(function (k) { onTab[k.split("|")[0]] = true; });
-  Object.keys(agg).forEach(function (k) { const a = agg[k]; if (a.amount > 0 && a.month < from) { (earlier[a.billing] = earlier[a.billing] || { keys: 0, onTab: 0 }); earlier[a.billing].keys++; if (existing[k]) earlier[a.billing].onTab++; } });
+  Object.keys(agg).forEach(function (k) { const a = agg[k]; if (a.amount > 0 && a.month < from) { (earlier[a.rb] = earlier[a.rb] || { keys: 0, onTab: 0 }); earlier[a.rb].keys++; if (existing[k]) earlier[a.rb].onTab++; } });
   const excludedAcct = function (billing) { return !!(earlier[billing] && earlier[billing].onTab === 0); };
   plan.skipped = {}; plan.olderDiff = 0;
   Object.keys(existing).forEach(function (k) {
-    const x = existing[k], a = agg[k];
-    if (a && !isZero(a) && x.month < from && Math.abs(FY27_round2_(a.amount) - x.old) >= 0.5) plan.olderDiff++;
-    if (!a) { plan.notInCrosstab.push({ row: x.row, key: k, amount: x.old, month: x.month }); bump(x.month, "next", x.old); return; }
-    if (isZero(a)) { plan.nowZero.push({ row: x.row, key: k, oldAmount: x.old, newAmount: FY27_round2_(a.amount), month: x.month }); bump(x.month, "next", x.old); return; }
+    const x = existing[k], a = agg[k], xo = x.old + x.dup;
+    if (a && !isZero(a) && x.month < from && Math.abs(FY27_round2_(a.amount) - xo) >= 0.5) plan.olderDiff++;
+    if (!a) { plan.notInCrosstab.push({ row: x.row, key: k, amount: xo, month: x.month }); bump(x.month, "next", xo); return; }
+    if (isZero(a)) { plan.nowZero.push({ row: x.row, key: k, oldAmount: xo, newAmount: FY27_round2_(a.amount), month: x.month }); bump(x.month, "next", xo); return; }
     const nt = top(a.types, a.amount < 0 ? -1 : 1), na = FY27_round2_(a.amount);
-    bump(x.month, "next", x.month >= from ? na : x.old);
-    if (x.month >= from && (Math.abs(na - x.old) >= 0.5 || (nt && nt !== x.type))) {
-      plan.updates.push({ row: x.row, key: k, account: a.label, group: a.group, product: a.product, month: a.month, oldAmount: x.old, newAmount: na, oldType: x.type, newType: nt || x.type });
+    bump(x.month, "next", x.month >= from ? na : xo);
+    if (x.month >= from && (Math.abs(na - xo) >= 0.5 || (nt && nt !== x.type))) {
+      plan.updates.push({ row: x.row, key: k, account: a.label, group: a.group, product: a.product, month: a.month, oldAmount: x.old, newAmount: FY27_round2_(na - x.dup), oldType: x.type, newType: nt || x.type });
     }
   });
   const toInsert = {};
   Object.keys(agg).sort().forEach(function (k) {
     const a = agg[k];
     if (existing[k] || isZero(a)) return;
-    if (a.month < from) { if (a.amount < 0 && !excludedAcct(a.billing)) toInsert[k] = true; return; }   // older: only the negative lines, of accounts that are not skipped
-    if (excludedAcct(a.billing)) { const s = plan.skipped[a.billing] || (plan.skipped[a.billing] = { billing: a.billing, label: a.label, amount: 0, lines: 0 }); s.amount += FY27_round2_(a.amount); s.lines++; return; }
+    if (a.month < from) { if (a.amount < 0 && !excludedAcct(a.rb)) toInsert[k] = true; return; }   // older: only the negative lines, of accounts that are not skipped
+    if (excludedAcct(a.rb)) { const s = plan.skipped[a.rb] || (plan.skipped[a.rb] = { billing: a.billing, label: a.label, amount: 0, lines: 0 }); s.amount += FY27_round2_(a.amount); s.lines++; return; }
     toInsert[k] = true;
   });
   Object.keys(toInsert).forEach(function (k) {
     const a = agg[k], na = FY27_round2_(a.amount);
     bump(a.month, "next", na);
-    plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps, 1), customerType: typeByBilling[a.billing] || "Institutional", group: a.group, product: a.product,
+    plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps, 1), customerType: typeByBilling[a.rb] || "Institutional", group: a.group, product: a.product,
       baseMonth: a.month, forecastMonth: FY27_addMonths_(a.month, 12), amount: na, priorType: top(a.types, a.amount < 0 ? -1 : 1) || "Renewal" });
   });
   // reconciliation: crosstab total -> baseline on the tab (every dollar of the difference explained)
@@ -500,11 +505,13 @@ function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
   });
   Object.keys(existing).forEach(function (k) {
     const x = existing[k], a = agg[k];
-    if (!a) rc.tabOnly += x.old; else if (isZero(a)) rc.tabNowZero += x.old; else rc.amountDiffs += x.old - a.amount;
+    const xo = x.old + x.dup;
+    if (!a) rc.tabOnly += xo; else if (isZero(a)) rc.tabNowZero += xo; else rc.amountDiffs += xo - a.amount;
   });
   Object.keys(rc).forEach(function (k) { rc[k] = R(rc[k]); });
   rc.tabTotal = R(rc.crosstabTotal - rc.inserts - rc.leftOff + rc.tabOnly + rc.tabNowZero + rc.amountDiffs);
   plan.recon = rc;
+  plan.testLike = plan.inserts.filter(function (i) { return /\b(test|testing|integration|sandbox|demo|qa)\b|edlink/i.test(i.label); });
   plan.totals = { old: 0, next: 0 };
   Object.keys(plan.months).forEach(function (m) { plan.totals.old += plan.months[m].old; plan.totals.next += plan.months[m].next; });
   return plan;

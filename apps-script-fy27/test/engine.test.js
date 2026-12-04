@@ -1619,6 +1619,21 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(p.olderDiff, 1, "an older month that differs is reported, not changed");
   assert.ok(p.skipped.A500 && p.skipped.A500.amount === 60, "an account whose earlier months are not on the tab is skipped");
   assert.strictEqual(p.inserts.filter((i) => i.billing === "A500").length, 0);
+  // a merged account: the tab has the booking under the From ID, the crosstab under the Into ID -> the same row (updated, not added again)
+  const pm = E.FY27_planBaselineRefresh_([X("Cleve U (B9)", "NURSING COURSE", "NCLEX 6", "Renewal", "Pat", "Nov-26", "12000")],
+    [{ __row: 2, "Billing ID": "A9", "Product Group": "NURSING COURSE", "Product Name": "NCLEX 6", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 11000, "Prior Booking Type": "Renewal" }], CFG, [{ "From ID": "A9", "Into ID": "B9" }]);
+  assert.strictEqual(pm.inserts.length, 0, "merged account is not added a second time");
+  assert.strictEqual(pm.updates.length, 1); assert.strictEqual(pm.updates[0].newAmount, 12000);
+  assert.strictEqual(pm.notInCrosstab.length, 0);
+  // two tab rows end up on one key after the merge: they count together, the crosstab total is split between them
+  const pd = E.FY27_planBaselineRefresh_([X("Cleve U (B9)", "NURSING COURSE", "NCLEX 6", "Renewal", "Pat", "Nov-26", "12000")],
+    [{ __row: 2, "Billing ID": "A9", "Product Group": "NURSING COURSE", "Product Name": "NCLEX 6", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 7000, "Prior Booking Type": "Renewal" },
+     { __row: 3, "Billing ID": "B9", "Product Group": "NURSING COURSE", "Product Name": "NCLEX 6", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 4000, "Prior Booking Type": "Renewal" }], CFG, [{ "From ID": "A9", "Into ID": "B9" }]);
+  assert.strictEqual(pd.updates.length, 1); assert.strictEqual(pd.updates[0].newAmount, 8000, "first row takes the rest: 12000 - 4000");
+  assert.strictEqual(pd.totals.next, 12000); assert.ok(Math.abs(pd.recon.tabTotal - pd.totals.old) < 0.01);
+  const pn = E.FY27_planBaselineRefresh_([X("Cleve U (B9)", "NURSING COURSE", "NCLEX 6", "Renewal", "Pat", "Nov-26", "12000")],
+    [{ __row: 2, "Billing ID": "A9", "Product Group": "NURSING COURSE", "Product Name": "NCLEX 6", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 11000, "Prior Booking Type": "Renewal" }], CFG, []);
+  assert.strictEqual(pn.inserts.length, 1, "without the merge it would look like a new account");
   const p2 = E.FY27_planBaselineRefresh_(hist, [{ __row: 2, "Billing ID": "A100", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 1500, "Prior Booking Type": "Renewal", "Customer Type": "3rd Party" }], CFG);
   assert.strictEqual(p2.inserts.filter((i) => i.billing === "A100").length, 0, "an existing row is never inserted again");
   assert.strictEqual(p2.updates.length, 0, "nothing changed, nothing to update");

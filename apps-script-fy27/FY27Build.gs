@@ -555,7 +555,8 @@ function FY27_refreshBaseline() {
     if (!rawSheet) throw new Error("No tab starting with '" + cfg.SHEETS.RAW_HISTORY_PREFIX + "' (the booking crosstab) was found.");
     const history = FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows;
     const tab = FY27_gridToRows_(tabSheet.getDataRange().getValues());
-    const plan = FY27_planBaselineRefresh_(history, tab.rows, cfg);
+    const merges = FY27_gridToRows_(FY27_ensureMergeSheet_().getDataRange().getValues()).rows;
+    const plan = FY27_planBaselineRefresh_(history, tab.rows, cfg, merges);
     FY27_writeBaselineRefresh_(ss, plan);
     const msg = plan.updates.length + " existing rows change, " + plan.inserts.length + " new rows are added, baseline $" + Math.round(plan.totals.old).toLocaleString() + " -> $" + Math.round(plan.totals.next).toLocaleString() +
       ". Nothing is deleted; " + plan.notInCrosstab.length + " rows the crosstab does not support are left as they are. The details are on the '" + cfg.SHEETS.BASELINE_REFRESH + "' tab.\n\nApply it to '" + cfg.SHEETS.TABLEAU + "' now? (Duplicate the tab first if you want a copy.)";
@@ -611,6 +612,8 @@ function FY27_writeBaselineRefresh_(ss, plan) {
     plan.inserts, function (i) { return ["", i.label, i.group, i.product, i.baseMonth, i.amount, i.forecastMonth, i.priorType + " / " + i.salesRep]; }, [6]);
   section("Accounts skipped: every earlier month of theirs is missing from the tab, so they were left out on purpose (test or remapped accounts). Their rows in the refreshed months are NOT added", ["", "Account", "", "", "", "Amount in crosstab", "Lines"],
     Object.keys(plan.skipped || {}).map(function (k) { return plan.skipped[k]; }), function (x) { return ["", x.label, "", "", "", FY27_round2_(x.amount), x.lines]; }, [6]);
+  section("Added rows whose account name looks like a test account (check them; if they are test accounts, leave them off by tagging them after the refresh or adding them to the tab's exclusions)", ["", "Account", "Product group", "Product", "Baseline month", "Amount"],
+    plan.testLike || [], function (i) { return ["", i.label, i.group, i.product, i.baseMonth, i.amount]; }, [6]);
   section("Rows on the tab the crosstab does not support (left as they are)", ["Tab row", "Key (billing | group | product | month)", "", "", "", "Amount on tab"],
     plan.notInCrosstab, function (x) { return [x.row, x.key, "", "", "", x.amount]; }, [6]);
   section("Rows on the tab that are now zero or negative in the crosstab (left as they are)", ["Tab row", "Key (billing | group | product | month)", "", "", "", "Amount on tab", "Crosstab amount"],
