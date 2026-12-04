@@ -16,6 +16,7 @@ function onOpen() {
     .createMenu("FY27 Forecast")
     .addItem("Build / refresh forecast (also applies CSM changes)", "FY27_run")
     .addSeparator()
+    .addItem("Refresh the baseline from the booking crosstab (preview first)", "FY27_refreshBaseline")
     .addItem("Show the Read Me", "FY27_showReadMe")
     .addItem("Backtest against 2026 forecast", "FY27_runBacktest")
     .addToUi();
@@ -539,6 +540,101 @@ function FY27_appendRunLog_(ss, result) {
   sh.getRange(next, 1, 1, 1).setNumberFormat("yyyy-mm-dd hh:mm");
   sh.getRange(next, 2, 1, 1).setNumberFormat("mmm-yy");
   [4, 5, 6, 7, 9, 10].forEach(function (c) { sh.getRange(next, c, 1, 1).setNumberFormat("$#,##0"); });
+}
+
+/* ---------------- baseline refresh from the booking crosstab ---------------- */
+
+/** Menu: plan the refresh of 'Tableau Bookings Data' from the crosstab, show it on the 'Baseline Refresh' tab, and apply it only after a Yes. Nothing is deleted. */
+function FY27_refreshBaseline() {
+  const ss = SpreadsheetApp.getActive(), cfg = FY27_CFG, ui = SpreadsheetApp.getUi();
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(30000)) throw new Error("Another refresh is running. Try again in 30 seconds.");
+  try {
+    const tabSheet = FY27_mustFind_(ss, cfg.SHEETS.TABLEAU, null, "Tableau");
+    const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
+    if (!rawSheet) throw new Error("No tab starting with '" + cfg.SHEETS.RAW_HISTORY_PREFIX + "' (the booking crosstab) was found.");
+    const history = FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows;
+    const tab = FY27_gridToRows_(tabSheet.getDataRange().getValues());
+    const plan = FY27_planBaselineRefresh_(history, tab.rows, cfg);
+    FY27_writeBaselineRefresh_(ss, plan);
+    const msg = plan.updates.length + " existing rows change, " + plan.inserts.length + " new rows are added, baseline $" + Math.round(plan.totals.old).toLocaleString() + " -> $" + Math.round(plan.totals.next).toLocaleString() +
+      ". Nothing is deleted; " + plan.notInCrosstab.length + " rows the crosstab does not support are left as they are. The details are on the '" + cfg.SHEETS.BASELINE_REFRESH + "' tab.\n\nApply it to '" + cfg.SHEETS.TABLEAU + "' now? (Duplicate the tab first if you want a copy.)";
+    if (!plan.updates.length && !plan.inserts.length) { ui.alert("Baseline refresh", "The baseline already matches the crosstab. Nothing to change.", ui.ButtonSet.OK); return; }
+    if (ui.alert("Baseline refresh", msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) { ss.toast("Not applied. The preview stays on the '" + cfg.SHEETS.BASELINE_REFRESH + "' tab.", "FY27 Forecast", 8); return; }
+    const done = FY27_applyBaselinePlan_(tabSheet, tab.headers, tabSheet.getDataRange().getLastRow(), plan);
+    ss.toast("Baseline updated: " + done.updated + " rows changed, " + done.inserted + " added. Now run Build / refresh forecast.", "FY27 Forecast", 12);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** The 'Baseline Refresh' tab: totals by month before / after, then every change. */
+function FY27_writeBaselineRefresh_(ss, plan) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.BASELINE_REFRESH) || ss.insertSheet(cfg.SHEETS.BASELINE_REFRESH);
+  sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
+  const rows = [], fmt = [];
+  const add = function (r) { while (r.length < 8) r.push(""); rows.push(r); return rows.length; };
+  add(["Baseline refresh preview (" + plan.year + " bookings from the crosstab). Nothing is changed until you answer Yes. Only months from " + (plan.from || "the latest month on the tab") + " onward are refreshed; earlier months are left as they are" + (plan.olderDiff ? " (" + plan.olderDiff + " earlier rows differ from the crosstab)" : "") + "."]);
+  add(["Rows changed", plan.updates.length, "Rows added", plan.inserts.length, "Rows left as they are (not in crosstab)", plan.notInCrosstab.length, "Existing rows now zero / negative in crosstab", plan.nowZero.length]);
+  add([]);
+  add(["Baseline month", "Now on the tab $", "After refresh $", "Change $"]);
+  const months = Object.keys(plan.months).sort();
+  months.forEach(function (m) { const x = plan.months[m]; const r = add([FY27_monthToDate_(m), FY27_round2_(x.old), FY27_round2_(x.next), FY27_round2_(x.next - x.old)]); fmt.push([r, 1, "mmm-yy"], [r, 2, "$#,##0"], [r, 3, "$#,##0"], [r, 4, "$#,##0;[Red]-$#,##0"]); });
+  let r0 = add(["Total", FY27_round2_(plan.totals.old), FY27_round2_(plan.totals.next), FY27_round2_(plan.totals.next - plan.totals.old)]);
+  fmt.push([r0, 2, "$#,##0"], [r0, 3, "$#,##0"], [r0, 4, "$#,##0;[Red]-$#,##0"]);
+  add([]);
+  const section = function (title, header, list, map, money) {
+    if (!list.length) return;
+    add([title + " (" + list.length + (list.length > 300 ? ", first 300 shown" : "") + ")"]); const h = add(header);
+    list.slice(0, 300).forEach(function (x) { const r = add(map(x)); money.forEach(function (c) { fmt.push([r, c, "$#,##0.00;[Red]-$#,##0.00"]); }); });
+    add([]);
+  };
+  section("Existing rows that change", ["Tab row", "Account", "Product group", "Product", "Baseline month", "Amount now", "Amount after", "Booking type (now > after)"],
+    plan.updates.slice().sort(function (a, b) { return Math.abs(b.newAmount - b.oldAmount) - Math.abs(a.newAmount - a.oldAmount); }),
+    function (u) { return [u.row, u.account, u.group, u.product, u.month, u.oldAmount, u.newAmount, u.oldType + " > " + u.newType]; }, [6, 7]);
+  section("New rows added at the bottom", ["", "Account", "Product group", "Product", "Baseline month", "Amount", "Forecast month", "Booking type / sales rep"],
+    plan.inserts, function (i) { return ["", i.label, i.group, i.product, i.baseMonth, i.amount, i.forecastMonth, i.priorType + " / " + i.salesRep]; }, [6]);
+  section("Accounts skipped: every earlier month of theirs is missing from the tab, so they were left out on purpose (test or remapped accounts). Their rows in the refreshed months are NOT added", ["", "Account", "", "", "", "Amount in crosstab", "Lines"],
+    Object.keys(plan.skipped || {}).map(function (k) { return plan.skipped[k]; }), function (x) { return ["", x.label, "", "", "", FY27_round2_(x.amount), x.lines]; }, [6]);
+  section("Rows on the tab the crosstab does not support (left as they are)", ["Tab row", "Key (billing | group | product | month)", "", "", "", "Amount on tab"],
+    plan.notInCrosstab, function (x) { return [x.row, x.key, "", "", "", x.amount]; }, [6]);
+  section("Rows on the tab that are now zero or negative in the crosstab (left as they are)", ["Tab row", "Key (billing | group | product | month)", "", "", "", "Amount on tab", "Crosstab amount"],
+    plan.nowZero, function (x) { return [x.row, x.key, "", "", "", x.oldAmount, x.newAmount]; }, [6, 7]);
+  sh.getRange(1, 1, rows.length, 8).setValues(rows);
+  fmt.forEach(function (f) { sh.getRange(f[0], f[1], 1, 1).setNumberFormat(f[2]); });
+  sh.getRange(1, 1).setFontWeight("bold").setFontSize(12);
+  sh.getRange(4, 1, 1, 4).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.setColumnWidth(1, 90); sh.setColumnWidth(2, 260); sh.setColumnWidth(3, 130); sh.setColumnWidth(4, 220);
+  return sh;
+}
+
+/** Writes the plan into the Tableau tab: amount / booking type of changed rows, new rows appended. Returns counts. Never deletes. */
+function FY27_applyBaselinePlan_(sh, headers, lastRow, plan) {
+  const col = function (name) { return headers.indexOf(name) + 1; };
+  const amountC = col("Baseline Amount - Tableau"), typeC = col("Prior Booking Type");
+  if (amountC < 1) throw new Error("The Tableau tab has no 'Baseline Amount - Tableau' column.");
+  plan.updates.forEach(function (u) {
+    sh.getRange(u.row, amountC).setValue(u.newAmount);
+    if (typeC > 0 && u.newType && u.newType !== u.oldType) sh.getRange(u.row, typeC).setValue(u.newType);
+  });
+  let inserted = 0;
+  if (plan.inserts.length) {
+    const start = lastRow + 1, w = headers.length;
+    if (sh.getMaxRows && start + plan.inserts.length - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), start + plan.inserts.length - 1 - sh.getMaxRows());
+    const out = plan.inserts.map(function (i) {
+      const row = new Array(w).fill("");
+      const set = function (name, v) { const c = col(name); if (c > 0) row[c - 1] = v; };
+      set("Account Name with Billing ID", i.label); set("Sales Rep", i.salesRep); set("Customer Type", i.customerType); set("Product Group", i.group); set("Product Name", i.product);
+      set("Forecast Source", "System Forecast"); set("Prior Booking Type", i.priorType); set("Next Booking Type", "Renewal");
+      set("Baseline Booking Month - Tableau", FY27_monthToDate_(i.baseMonth)); set("Forecast Month - Tableau", FY27_monthToDate_(i.forecastMonth)); set("Baseline Amount - Tableau", i.amount);
+      return row;
+    });
+    sh.getRange(start, 1, out.length, w).setValues(out);
+    ["Baseline Booking Month - Tableau", "Forecast Month - Tableau"].forEach(function (n) { if (col(n) > 0) sh.getRange(start, col(n), out.length, 1).setNumberFormat("m/d/yyyy"); });
+    inserted = out.length;
+  }
+  return { updated: plan.updates.length, inserted: inserted };
 }
 
 /* ---------------- OTC Review / OTC Tags tabs ---------------- */

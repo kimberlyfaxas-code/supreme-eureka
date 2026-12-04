@@ -1579,4 +1579,41 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(grid[4][1] instanceof Date, "a real month-start date is untouched");
   assert.strictEqual(E.FY27_repairMonthColumn_(grid).changed, 0, "idempotent");
 }
+// 87. baseline refresh plan from the booking crosstab
+{
+  const X = (acct, grp, prod, type, rep, mo, v) => ({ "Crosstab Level 1": acct, "Crosstab Level 2": grp, "Crosstab Level 3": prod, "Crosstab Level 4": type, "Crosstab Level 5": rep, "Transaction Date Group": mo, "Metric value Sales": v });
+  const hist = [
+    X("Acme RN (A100)", "NURSING COURSE", "NCLEX RN", "Renewal", "Pat", "Nov-26", "1,000"), X("Acme RN (A100)", "NURSING COURSE", "NCLEX RN", "Renewal", "Pat", "Nov-26", "500"),   // existing row, grew 800 -> 1500
+    X("Acme RN (A100)", "NURSING COURSE", "NCLEX RN", "Renewal", "Pat", "Nov-25", "999"),                                                             // 2025: ignored
+    X("Beta U (A200)", "MED COURSE", "Step 1", "New Logo", "Sam", "Dec-26", "300"),                                                                  // new Dec row
+    X("Beta U (A200)", "MED COURSE", "Step 2", "Renewal", "Sam", "Dec-26", "-50"),                                                                   // negative: not a baseline row
+    X("Cee Col (A300)", "NURSING COURSE", "NCLEX RN", "Renewal", "Pat", "Nov-26", "100"), X("Cee Col (A300)", "NURSING COURSE", "NCLEX RN", "Cross Sell", "Pat", "Nov-26", "400"),   // dominant type Cross Sell
+    X("Test Acct (A500)", "NURSING COURSE", "NCLEX RN", "New Logo", "Pat", "Mar-26", "50"), X("Test Acct (A500)", "NURSING COURSE", "NCLEX RN", "New Logo", "Pat", "Nov-26", "60"),   // left off the tab on purpose: its Nov row is not added
+    X("Acme RN (A100)", "NURSING COURSE", "Old Prod", "Renewal", "Pat", "Mar-26", "40")   // older month differs from the tab: reported only
+  ];
+  const tab = [
+    { __row: 2, "Billing ID": "A100", "Account Name with Billing ID": "Acme RN (A100)", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 800, "Prior Booking Type": "Renewal", "Customer Type": "3rd Party" },
+    { __row: 3, "Billing ID": "A300", "Account Name with Billing ID": "Cee Col (A300)", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 500, "Prior Booking Type": "Renewal" },
+    { __row: 4, "Billing ID": "A400", "Account Name with Billing ID": "Dee (A400)", "Product Group": "NURSING COURSE", "Product Name": "Old thing", "Baseline Booking Month - Tableau": "2/1/2026", "Baseline Amount - Tableau": 70 },
+    { __row: 5, "Billing ID": "A100", "Account Name with Billing ID": "Acme RN (A100)", "Product Group": "NURSING COURSE", "Product Name": "Old Prod", "Baseline Booking Month - Tableau": "3/1/2026", "Baseline Amount - Tableau": 10, "Prior Booking Type": "Renewal" }
+  ];
+  const p = E.FY27_planBaselineRefresh_(hist, tab, CFG);
+  assert.strictEqual(p.updates.length, 2);
+  const u1 = p.updates.filter((u) => u.row === 2)[0];
+  assert.strictEqual(u1.newAmount, 1500); assert.strictEqual(u1.oldAmount, 800);
+  assert.strictEqual(p.updates.filter((u) => u.row === 3)[0].newType, "Cross Sell");
+  assert.strictEqual(p.inserts.length, 1);
+  assert.strictEqual(p.inserts[0].billing, "A200"); assert.strictEqual(p.inserts[0].baseMonth, "2026-12"); assert.strictEqual(p.inserts[0].forecastMonth, "2027-12");
+  assert.strictEqual(p.inserts[0].salesRep, "Sam"); assert.strictEqual(p.inserts[0].priorType, "New Logo");
+  assert.strictEqual(p.notInCrosstab.length, 1); assert.strictEqual(p.notInCrosstab[0].row, 4);
+  assert.strictEqual(p.months["2026-12"].next, 300);
+  assert.strictEqual(p.totals.next, 1500 + 500 + 70 + 10 + 300, "older months keep what is on the tab");
+  assert.strictEqual(p.from, "2026-11");
+  assert.strictEqual(p.olderDiff, 1, "an older month that differs is reported, not changed");
+  assert.ok(p.skipped.A500 && p.skipped.A500.amount === 60, "an account whose earlier months are not on the tab is skipped");
+  assert.strictEqual(p.inserts.filter((i) => i.billing === "A500").length, 0);
+  const p2 = E.FY27_planBaselineRefresh_(hist, [{ __row: 2, "Billing ID": "A100", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN", "Baseline Booking Month - Tableau": "11/1/2026", "Baseline Amount - Tableau": 1500, "Prior Booking Type": "Renewal", "Customer Type": "3rd Party" }], CFG);
+  assert.strictEqual(p2.inserts.filter((i) => i.billing === "A100").length, 0, "an existing row is never inserted again");
+  assert.strictEqual(p2.updates.length, 0, "nothing changed, nothing to update");
+}
 console.log("all engine tests passed");

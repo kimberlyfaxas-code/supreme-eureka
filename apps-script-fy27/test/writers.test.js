@@ -47,7 +47,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -200,6 +200,23 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(tw.length, 1, "tag written to the Baseline Tags store");
   assert.strictEqual(tw[0][0][0], "k|1");
   assert.strictEqual(tw[0][0][5], "Data error - remove from baseline");
+}
+
+// Baseline refresh from the crosstab: preview tab and apply
+{
+  const plan = { year: "2026", updates: [{ row: 3, key: "k", account: "A (1)", group: "G", product: "P", month: "2026-11", oldAmount: 5, newAmount: 9, oldType: "Renewal", newType: "Cross Sell" }],
+    inserts: [{ key: "k2", label: "B (2)", billing: "2", salesRep: "Sam", customerType: "Institutional", group: "G", product: "P2", baseMonth: "2026-12", forecastMonth: "2027-12", amount: 7, priorType: "New Logo" }],
+    notInCrosstab: [{ row: 4, key: "k3", amount: 1, month: "2026-01" }], nowZero: [], from: "2026-11", olderDiff: 0, skipped: { A9: { billing: "A9", label: "Test (A9)", amount: 3, lines: 1 } }, months: { "2026-11": { old: 5, next: 9 }, "2026-12": { old: 0, next: 7 } }, totals: { old: 5, next: 16 } };
+  api.FY27_writeBaselineRefresh_(ss, plan);
+  assert.ok(sheets[CFG.SHEETS.BASELINE_REFRESH].writes.length >= 1, "preview tab written");
+  const tsh = sheets[CFG.SHEETS.TABLEAU] || (sheets[CFG.SHEETS.TABLEAU] = makeSheet(CFG.SHEETS.TABLEAU));
+  const hdr = ["Account Name with Billing ID", "Billing ID", "Sales Rep", "Customer Type", "Product Group", "Product Name", "Forecast Source", "Prior Booking Type", "Next Booking Type", "Baseline Booking Month - Tableau", "Forecast Month - Tableau", "Baseline Amount - Tableau"];
+  tsh.insertRowsAfter = () => {};
+  const res = api.FY27_applyBaselinePlan_(tsh, hdr, 10, plan);
+  assert.strictEqual(res.updated, 1); assert.strictEqual(res.inserted, 1);
+  assert.strictEqual(tsh.cells["3," + (hdr.indexOf("Baseline Amount - Tableau") + 1)], 9);
+  assert.strictEqual(tsh.cells["3," + (hdr.indexOf("Prior Booking Type") + 1)], "Cross Sell");
+  assert.ok(tsh.writes.some((w) => w[0] === 11 && w[2] === 1 && w[3] === hdr.length), "the new row is written below the last row, full width");
 }
 
 // Run Log: one row per refresh

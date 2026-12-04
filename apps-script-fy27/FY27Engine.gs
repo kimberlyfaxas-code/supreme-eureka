@@ -410,6 +410,83 @@ function FY27_idFromUrl_(url) {
   return m ? m[1] : "";
 }
 
+/* ---------------- baseline from the booking crosstab ---------------- */
+
+/**
+ * The Tableau Bookings Data tab is the prior year's bookings, one row per account x product group x product x month, and it equals the booking crosstab summed that way
+ * (only positive sums are baseline rows; Prior Booking Type = the largest booking type in the sum; Next Booking Type = Renewal; Forecast Month = baseline month + 12).
+ * This plans a refresh of that tab from the crosstab without deleting anything: changed amounts / types of existing rows, new rows to append, and the existing rows the crosstab
+ * no longer supports (reported, left alone). Pure: nothing is written here.
+ * history: crosstab rows; tableauRows: rows of the Tableau tab (with __row).
+ */
+function FY27_planBaselineRefresh_(history, tableauRows, cfg) {
+  const baseYear = String(cfg.FORECAST_YEAR - 1);
+  const bill = function (label) { const m = /\(([^()]+)\)\s*$/.exec(FY27_str_(label)); return m ? m[1].trim() : FY27_str_(label); };
+  const agg = {};
+  (history || []).forEach(function (r) {
+    const mo = FY27_crosstabMonth_(r["Transaction Date Group"]);
+    if (!mo || mo.slice(0, 4) !== baseYear) return;
+    const label = FY27_str_(r["Crosstab Level 1"]), group = FY27_str_(r["Crosstab Level 2"]), product = FY27_str_(r["Crosstab Level 3"]);
+    if (!label || !group) return;
+    const key = bill(label) + "|" + group + "|" + product + "|" + mo;
+    const a = agg[key] || (agg[key] = { key: key, label: label, billing: bill(label), group: group, product: product, month: mo, amount: 0, types: {}, reps: {} });
+    const v = FY27_num_(r["Metric value Sales"]);
+    a.amount += v;
+    const t = FY27_str_(r["Crosstab Level 4"]);
+    if (t) a.types[t] = (a.types[t] || 0) + v;
+    const rep = FY27_str_(r["Crosstab Level 5"]);
+    if (rep) a.reps[rep] = (a.reps[rep] || 0) + Math.abs(v);
+  });
+  const top = function (o) { return Object.keys(o).sort(function (x, y) { return o[y] - o[x] || (x < y ? -1 : 1); })[0] || ""; };
+  const plan = { year: baseYear, updates: [], inserts: [], notInCrosstab: [], nowZero: [], months: {}, duplicates: 0 };
+  const bump = function (mo, which, v) { const m = plan.months[mo] || (plan.months[mo] = { old: 0, next: 0 }); m[which] += v; };
+  const existing = {}, typeByBilling = {};
+  (tableauRows || []).forEach(function (r) {
+    const mo = FY27_monthKey_(r["Baseline Booking Month - Tableau"]);
+    if (!mo) return;
+    const b = FY27_str_(r["Billing ID"]) || bill(r["Account Name with Billing ID"]);
+    if (b && FY27_str_(r["Customer Type"])) typeByBilling[b] = FY27_str_(r["Customer Type"]);
+    const key = b + "|" + FY27_str_(r["Product Group"]) + "|" + FY27_str_(r["Product Name"]) + "|" + mo;
+    const old = FY27_num_(r["Baseline Amount - Tableau"]);
+    if (existing[key]) { plan.duplicates++; bump(mo, "old", old); return; }
+    existing[key] = { row: r.__row, key: key, month: mo, old: old, type: FY27_str_(r["Prior Booking Type"]), r: r };
+    bump(mo, "old", old);
+  });
+  // Only the months being refreshed (the latest month on the tab onward) are changed. Older months differing from the crosstab are deliberate (test accounts left out,
+  // accounts remapped to another billing ID, one-time fixes), so they are reported, not touched; an account whose earlier months are all missing from the tab is skipped entirely.
+  const months = Object.keys(existing).map(function (k) { return existing[k].month; }).sort();
+  const from = months.length ? months[months.length - 1] : "";
+  plan.from = from;
+  const onTab = {}, earlier = {};
+  Object.keys(existing).forEach(function (k) { onTab[k.split("|")[0]] = true; });
+  Object.keys(agg).forEach(function (k) { const a = agg[k]; if (a.amount > 0 && a.month < from) { (earlier[a.billing] = earlier[a.billing] || { keys: 0, onTab: 0 }); earlier[a.billing].keys++; if (existing[k]) earlier[a.billing].onTab++; } });
+  const excludedAcct = function (billing) { return !!(earlier[billing] && earlier[billing].onTab === 0); };
+  plan.skipped = {}; plan.olderDiff = 0;
+  Object.keys(existing).forEach(function (k) {
+    const x = existing[k], a = agg[k];
+    if (a && a.amount > 0 && x.month < from && Math.abs(FY27_round2_(a.amount) - x.old) >= 0.5) plan.olderDiff++;
+    if (!a) { plan.notInCrosstab.push({ row: x.row, key: k, amount: x.old, month: x.month }); bump(x.month, "next", x.old); return; }
+    if (!(a.amount > 0)) { plan.nowZero.push({ row: x.row, key: k, oldAmount: x.old, newAmount: FY27_round2_(a.amount), month: x.month }); bump(x.month, "next", x.old); return; }
+    const nt = top(a.types), na = FY27_round2_(a.amount);
+    bump(x.month, "next", x.month >= from ? na : x.old);
+    if (x.month >= from && (Math.abs(na - x.old) >= 0.5 || (nt && nt !== x.type))) {
+      plan.updates.push({ row: x.row, key: k, account: a.label, group: a.group, product: a.product, month: a.month, oldAmount: x.old, newAmount: na, oldType: x.type, newType: nt || x.type });
+    }
+  });
+  Object.keys(agg).sort().forEach(function (k) {
+    const a = agg[k];
+    if (existing[k] || !(a.amount > 0) || a.month < from) return;
+    if (excludedAcct(a.billing)) { const s = plan.skipped[a.billing] || (plan.skipped[a.billing] = { billing: a.billing, label: a.label, amount: 0, lines: 0 }); s.amount += FY27_round2_(a.amount); s.lines++; return; }
+    const na = FY27_round2_(a.amount);
+    bump(a.month, "next", na);
+    plan.inserts.push({ key: k, label: a.label, billing: a.billing, salesRep: top(a.reps), customerType: typeByBilling[a.billing] || "Institutional", group: a.group, product: a.product,
+      baseMonth: a.month, forecastMonth: FY27_addMonths_(a.month, 12), amount: na, priorType: top(a.types) || "Renewal" });
+  });
+  plan.totals = { old: 0, next: 0 };
+  Object.keys(plan.months).forEach(function (m) { plan.totals.old += plan.months[m].old; plan.totals.next += plan.months[m].next; });
+  return plan;
+}
+
 /* ---------------- Salesforce attributes ---------------- */
 
 const FY27_SF_FIELDS = ["FULL ID", "Rating", "Client Category", "Client Sub-Category", "Billing State/Province", "Account Owner", "Client Success Manager", "Parent Account", "Billing Country", "Parent Account ID", "Account Record Type"];
@@ -2383,6 +2460,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

@@ -194,6 +194,12 @@ Without a live Tableau connection, refresh by pasting, in this order, and check 
 4. Refresh. Dec is still flagged "not complete yet" until January; refresh again in early January for the full month.
 Baseline Tags are keyed on the row's amount, so tags on rows whose amount changed show NOT FOUND (re-tag them); CSM changes on lines that moved show up in the "NOT matched" count.
 
+## Baseline from the booking crosstab (menu: Refresh the baseline from the booking crosstab)
+When there is no separate Tableau baseline pull, the crosstab is the source. `Tableau Bookings Data` is the prior year's crosstab summed per account x product group x product x month (positive sums only; Prior Booking Type = the largest booking type; Next Booking Type = Renewal; Forecast Month = baseline month + 12).
+The menu step plans the refresh, writes it to the `Baseline Refresh` tab (baseline $ by month before / after, every changed and added row) and applies it only after a Yes. It never deletes. Only months from the latest month on the tab onward are refreshed:
+older months that differ are deliberate (test accounts left out, accounts remapped to another billing ID) and are left alone, and an account whose earlier months are all missing from the tab is skipped. Rows on the tab that the crosstab no longer supports are listed and left as they are.
+Paste the new full crosstab first, run the step, then Build / refresh forecast.
+
 ## Retention by product group (`Retention by Group` tab)
 The Review tab's retention models are overall rates, so a weak group (e.g. Med) hides inside them. `Retention by Group` repeats the comparison per product group (`PRODUCT_GROUPS`):
 a one-line-per-group summary on top (baseline $, predicted gross / net / confirmed-only retention from the current model, actual gross retention for the last two year pairs from the raw Tableau
