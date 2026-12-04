@@ -70,11 +70,13 @@ const FY27_CFG = {
 
   // Accounts with no Tableau rows (no baseline-year bookings) are left out of the forecast.
   // Set true to bring their OTC cohorts in, flagged "Not in Tableau".
-  INCLUDE_NOT_IN_TABLEAU: false,
+  INCLUDE_NOT_IN_TABLEAU: true,
+  // An account with no baseline-year bookings (a new account) still has signed cohorts in OTC. "zero" = they are lines at $0, Not Expected (value kept in Value If Booked),
+  // owned by the Salesforce CSM, until the CSM types the amount in. "keep" = forecast them at the OTC value.
+  NOT_IN_TABLEAU_ACTION: "zero",
 
-  // New vs Renewal sales credit. Off for now: Credit Type / Credit Basis are left out of the output
-  // and do not split rows. Turn on later to tag them (see README for the rules).
-  TAG_CREDIT: false,
+  // Sales credit (Credit Type / Credit Basis: New Logo, Cross Sell, Renewal) under Kaplan's 12 / 18 month policy (see README). Off = left out of the output and does not split rows.
+  TAG_CREDIT: true,
 
   // Allowed values for the Forecast Source column.
   //  Tableau    = line is tied to a Tableau baseline row (amount may be refined by OTC cohort data)
@@ -239,6 +241,8 @@ const FY27_CFG = {
 
   // Credit rule: first N months after a cohort's first booking = New, afterwards = Renewal
   NEW_CREDIT_MONTHS: 12,
+  // Kaplan sales policy: the first 12 months of a product group get New Logo / Cross Sell credit; an account needs 18+ months since its last booking of that group to earn it again.
+  CREDIT_LAPSE_MONTHS: 18,
 
   // Write match results back into the empty OTC columns of the Tableau tab
   WRITE_BACK_TO_TABLEAU: true,

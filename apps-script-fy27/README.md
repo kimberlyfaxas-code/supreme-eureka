@@ -129,6 +129,21 @@ net $ and logo retention per year pair (the current year is compared on the same
 - The old "Add override for selected Forecast row" menu item and its `Exclude` column are gone; an old Overrides tab is upgraded in
   place (rows kept, `Exclude` -> Not Expected).
 
+## Sales credit: New Logo / Cross Sell / Renewal (`TAG_CREDIT`, `Credit Type` column)
+Kaplan's policy: the **first 12 months** of a product group earn New Logo or Cross Sell credit, and an account needs **18+ months since its last booking of that group** to earn it again (a client
+that leaves and returns). Rules, in order:
+1. A line tied to a baseline row takes Tableau's **Next Booking Type** (Renewal in the current data).
+2. A **Manual Add-On** keeps the booking type picked on that tab.
+3. Any other line (an OTC cohort with no baseline, an additional cohort, a carry-in) follows the policy from the account's booking history: no booking of the group in 18+ months (or never) ->
+   **New Logo** if the account booked nothing in any group in that time, else **Cross Sell**; otherwise, if the first booking of the group's current run was New Logo / Cross Sell and is under
+   12 months old -> that credit; otherwise **Renewal** (an existing client adding to a product it already has, i.e. expansion).
+History = the raw Tableau crosstab (account billing ID, product group, booking type, month, sales; negatives are adjustments), the baseline rows, the renewals the baseline forecasts (they keep a client
+active) and booked OTC orders. A wrong billing account is fixed with the `Account Merges` tab, which also rewrites the history so the credit lands on the main account. The Review tab has a
+sales-credit table and **net retention excluding new sales** next to the other models; `Retention by Group` shows new-sales $ per group. Gross retention = baseline-tied lines over the baseline;
+net (excl. new sales) adds existing clients' extra cohorts (Renewal credit, no baseline); New Logo / Cross Sell is reported separately.
+Accounts with **no baseline-year bookings** (`INCLUDE_NOT_IN_TABLEAU`, `NOT_IN_TABLEAU_ACTION = "zero"`) now appear, owned by their Salesforce CSM, at $0 / Not Expected with the OTC value in the Why
+column and New Logo credit; type the amount to turn them on. The data starts in 2024, so an account whose last booking is older looks like a returning client.
+
 ## Pending Contract weighted by health rating
 `PENDING_WEIGHT_BY_RATING` (Green 90%, Yellow 80%, Red 55%, Gray 50%, Black 25%, blank 80%) replaces the "how long ago did the contract end" tiers for every Pending Contract line (contract ended, or no contract
 in OTC yet): signing can simply take longer, and the client's health is the better guide. Med / Allied flat-fee groups keep their own rules (`PENDING_RATING_INCLUDES_FLAT_FEE`). The Review tab's weight-basis table

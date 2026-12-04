@@ -75,11 +75,13 @@ const FY27_CFG = {
 
   // Accounts with no Tableau rows (no baseline-year bookings) are left out of the forecast.
   // Set true to bring their OTC cohorts in, flagged "Not in Tableau".
-  INCLUDE_NOT_IN_TABLEAU: false,
+  INCLUDE_NOT_IN_TABLEAU: true,
+  // An account with no baseline-year bookings (a new account) still has signed cohorts in OTC. "zero" = they are lines at $0, Not Expected (value kept in Value If Booked),
+  // owned by the Salesforce CSM, until the CSM types the amount in. "keep" = forecast them at the OTC value.
+  NOT_IN_TABLEAU_ACTION: "zero",
 
-  // New vs Renewal sales credit. Off for now: Credit Type / Credit Basis are left out of the output
-  // and do not split rows. Turn on later to tag them (see README for the rules).
-  TAG_CREDIT: false,
+  // Sales credit (Credit Type / Credit Basis: New Logo, Cross Sell, Renewal) under Kaplan's 12 / 18 month policy (see README). Off = left out of the output and does not split rows.
+  TAG_CREDIT: true,
 
   // Allowed values for the Forecast Source column.
   //  Tableau    = line is tied to a Tableau baseline row (amount may be refined by OTC cohort data)
@@ -244,6 +246,8 @@ const FY27_CFG = {
 
   // Credit rule: first N months after a cohort's first booking = New, afterwards = Renewal
   NEW_CREDIT_MONTHS: 12,
+  // Kaplan sales policy: the first 12 months of a product group get New Logo / Cross Sell credit; an account needs 18+ months since its last booking of that group to earn it again.
+  CREDIT_LAPSE_MONTHS: 18,
 
   // Write match results back into the empty OTC columns of the Tableau tab
   WRITE_BACK_TO_TABLEAU: true,
@@ -440,6 +444,98 @@ function FY27_matchesAny_(text, fragments) {
   return (fragments || []).some(function (f) { return f && t.indexOf(String(f).toLowerCase()) >= 0; });
 }
 
+/** Credit label from a Tableau booking type: New Logo / Cross Sell / Renewal. */
+function FY27_creditLabel_(t) {
+  const s = FY27_str_(t);
+  if (/^\s*new/i.test(s)) return "New Logo";
+  if (/cross/i.test(s)) return "Cross Sell";
+  return s ? "Renewal" : "";
+}
+
+/**
+ * Booking events per account x product group (and per account) for the sales-credit policy: from the raw Tableau crosstab (account (billing ID), product group,
+ * booking type, month, sales; negatives are adjustments) and the baseline rows. Accounts are keyed by Full ID when the billing ID is known, else "B:<billing id>".
+ */
+function FY27_buildCreditEvents_(historyRows, baseRows, billToFull, otcRows, cfg) {
+  const sums = {};
+  (historyRows || []).forEach(function (r) {
+    const l1 = FY27_str_(r["Crosstab Level 1"] || r["Crosstab Level 1 "]);
+    const m = l1.match(/\(([A-Za-z0-9]{10,18})\)\s*$/);
+    const mo = FY27_monthKey_(r["Transaction Date Group"]);
+    if (!m || !mo) return;
+    const bill = FY27_id15_(m[1]);
+    const acct = billToFull[bill] || "B:" + bill;
+    const group = FY27_str_(r["Crosstab Level 2"]).toUpperCase();
+    const type = FY27_creditLabel_(r["Crosstab Level 4"]) || "Renewal";
+    const k = acct + "|" + group + "|" + mo + "|" + type;
+    sums[k] = (sums[k] || 0) + FY27_num_(r["Metric value Sales"]);
+  });
+  const byAG = {}, byAcct = {}, seen = {};
+  const add = function (acct, group, mo, type) {
+    const dk = acct + "|" + group + "|" + mo;
+    const a = byAG[acct + "|" + group] || (byAG[acct + "|" + group] = []);
+    const b = byAcct[acct] || (byAcct[acct] = []);
+    const ev = { m: mo, type: type };
+    if (!seen[dk]) { seen[dk] = true; a.push(ev); b.push(ev); }
+    else if (type !== "Renewal") { a.forEach(function (x) { if (x.m === mo) x.type = type; }); }       // a credit-giving label wins when two rows share a month
+  };
+  Object.keys(sums).forEach(function (k) {
+    if (sums[k] <= 0) return;
+    const p = k.split("|");
+    add(p[0], p[1], p[2], p[3]);
+  });
+  (baseRows || []).forEach(function (b) {
+    if (!(b.baseAmt > 0) || b.isAdj || !b.baseMonth) return;
+    const acct = b.fullId || "B:" + FY27_id15_(b.billingId), grp = FY27_str_(b.group).toUpperCase();
+    add(acct, grp, b.baseMonth, FY27_creditLabel_(b.priorType) || "Renewal");
+    // the renewal this baseline row forecasts keeps the client active in between (it is the client's expected next booking)
+    if (b.fcMonth) add(acct, grp, b.fcMonth, "Renewal");
+  });
+  const byM = function (x, y) { return x.m < y.m ? -1 : x.m > y.m ? 1 : 0; };
+  Object.keys(byAG).forEach(function (k) { byAG[k].sort(byM); });
+  Object.keys(byAcct).forEach(function (k) { byAcct[k].sort(byM); });
+  const ev = { byAG: byAG, byAcct: byAcct };
+  // booked OTC orders are bookings too (a new account's first orders may not be in Tableau yet). They carry no credit label, so each gets the credit the policy would give it.
+  const otcEv = (otcRows || []).filter(function (o) { return o.booked && o.actStart && o.fullId; })
+    .sort(function (x, y) { return x.actStart < y.actStart ? -1 : x.actStart > y.actStart ? 1 : 0; });
+  otcEv.forEach(function (o) {
+    const group = FY27_str_(o.group).toUpperCase();
+    const k = o.fullId + "|" + group;
+    if ((byAG[k] || []).some(function (x) { return x.m === o.actStart; })) return;
+    const c = FY27_creditFor_(ev, o.fullId, group, o.actStart, cfg || {});
+    const e1 = { m: o.actStart, type: c.credit };
+    (byAG[k] = byAG[k] || []).push(e1); (byAcct[o.fullId] = byAcct[o.fullId] || []).push(e1);
+    byAG[k].sort(byM); byAcct[o.fullId].sort(byM);
+  });
+  return ev;
+}
+
+/**
+ * Sales credit for a line with no baseline row (Kaplan's 12 / 18 month policy):
+ *  - 18+ months since the account last booked this product group (or never): New Logo credit if the account has booked nothing at all in the last 18 months, else Cross Sell;
+ *  - otherwise, within 12 months of the first booking of this group's current run, the credit the first booking got (New Logo / Cross Sell);
+ *  - otherwise Renewal (an existing client adding to a product it already has).
+ */
+function FY27_creditFor_(ev, acct, group, month, cfg) {
+  const lapse = cfg.CREDIT_LAPSE_MONTHS || 18, window = cfg.NEW_CREDIT_MONTHS || 12;
+  const g = ((ev && ev.byAG[acct + "|" + FY27_str_(group).toUpperCase()]) || []).filter(function (e) { return e.m < month; });
+  const any = ((ev && ev.byAcct[acct]) || []).filter(function (e) { return e.m < month; });
+  const last = g.length ? g[g.length - 1] : null;
+  if (!last || FY27_monthDiff_(month, last.m) >= lapse) {
+    const recent = any.some(function (e) { return FY27_monthDiff_(month, e.m) < lapse; });
+    return recent
+      ? { credit: "Cross Sell", basis: last ? "No " + group + " booking for " + lapse + "+ months (last " + last.m + "); client has other bookings" : "First booking of this product group; client has other recent bookings" }
+      : { credit: "New Logo", basis: last ? "No booking for " + lapse + "+ months (last " + last.m + "): returning client" : "No earlier bookings in the data" };
+  }
+  let i = g.length - 1;
+  while (i > 0 && FY27_monthDiff_(g[i].m, g[i - 1].m) < lapse) i--;
+  const first = g[i];
+  if (first.type !== "Renewal" && FY27_monthDiff_(month, first.m) < window) {
+    return { credit: first.type, basis: "Within " + window + " months of first booking (" + first.m + ", " + first.type + ")" };
+  }
+  return { credit: "Renewal", basis: "Existing " + group + " client (first booked " + first.m + ")" };
+}
+
 /** Account-name key used to match the iHP list to the data: lower case, "&" = "and", punctuation and extra spaces ignored. */
 function FY27_nameKey_(s) {
   return FY27_str_(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
@@ -531,6 +627,19 @@ function FY27_applyMerges_(input) {
   });
   out.carry = remap(input.carry, ["Account Full ID"], ["Student Org ID"], function (o, t) {
     set(o, "Account Full ID", t.full); set(o, "Student Org ID", t.bill); set(o, "Account Name", t.name); set(o, "Current CSM", t.csm); set(o, "Health Rating", t.rating);
+  });
+  // the raw booking history (crosstab) names the account as "Account name (billing ID)": rewrite a merged billing ID so the credit history follows the main account
+  out.history = (input.history || []).map(function (r) {
+    const l1 = FY27_str_(r["Crosstab Level 1"] || r["Crosstab Level 1 "]);
+    const mm = l1.match(/\(([A-Za-z0-9]{10,18})\)\s*$/);
+    if (!mm) return r;
+    const f = key(mm[1]);
+    if (!info[f]) return r;
+    const o = {}; for (const k in r) o[k] = r[k];
+    const nv = FY27_str_(info[f].name) + " (" + FY27_str_(info[f].bill) + ")";
+    if (r["Crosstab Level 1"] !== undefined) o["Crosstab Level 1"] = nv; else o["Crosstab Level 1 "] = nv;
+    bump(f);
+    return o;
   });
   merges.forEach(function (m) {
     if (!m.__ok) return;
@@ -1255,6 +1364,13 @@ function FY27_buildForecast(input, cfg) {
       ? "Not in Tableau (no " + (year - 1) + " actuals): new account or missing bookings - verify"
       : "No matching " + (year - 1) + " baseline for this cohort - new cohort or product");
     applyRatingAndAdj(L, null, !o.booked);
+    if (notInTableau && cfg.NOT_IN_TABLEAU_ACTION === "zero" && !o.booked) {
+      // a new account with no baseline-year bookings: its signed cohorts are known but unconfirmed, so $0 until the CSM turns them on
+      L.valueIfBooked = L.forecastAmount;
+      L.expectation = "Not Expected"; L.reason = "No Revenue This Term"; L.segment = "Not in Tableau (new account)";
+      L.flags.push("New account (no " + (year - 1) + " bookings): $" + Math.round(L.valueIfBooked).toLocaleString() + " in OTC, forecast $0 until confirmed. If it is coming, type the amount in Forecast $");
+      L.forecastAmount = 0;
+    }
     // Existing account, but this program did not book last year -> do not add it for next year
     // Only FIRST-TIME cohorts (no cohort code) can be a dormant program: a cohort code exists only once the class has booked, so a coded
     // cohort is an existing class and the program is alive (e.g. Capital Idea PN, booked last week, has codes).
@@ -1537,6 +1653,29 @@ function FY27_buildForecast(input, cfg) {
   });
   carryStats.pushedValue = FY27_round2_(carryStats.pushedValue); carryStats.openValue = FY27_round2_(carryStats.openValue); carryStats.slipValue = FY27_round2_(carryStats.slipValue);
 
+  /* ---- 2d. Sales credit (New Logo / Cross Sell / Renewal) ----
+   * Lines tied to a baseline row take the credit Tableau says the next booking will get. Everything else (cohorts with no baseline, additional cohorts, carry-ins,
+   * manual add-ons) follows the 12 / 18 month policy from the account's booking history (Tableau crosstab + baseline). */
+  if (cfg.TAG_CREDIT) {
+    const billToFull = {};
+    base.forEach(function (b) { if (b.billingId && b.fullId) billToFull[FY27_id15_(b.billingId)] = b.fullId; });
+    (input.salesforce || []).forEach(function (r) { const bo = FY27_id15_(r["Student Org Id"]), fu = FY27_id15_(r["FULL ID"]); if (bo && fu && !billToFull[bo]) billToFull[bo] = fu; });
+    const creditEvents = FY27_buildCreditEvents_(input.history, baseAll, billToFull, otcAll, cfg);
+    const baseByRowC = {};
+    baseAll.forEach(function (b) { baseByRowC[b.row] = b; });
+    lines.forEach(function (L) {
+      const b = L.baseRow !== "" ? baseByRowC[L.baseRow] : null;
+      if (L.isManual && (cfg.BOOKING_TYPES || []).indexOf(L.bookingType) >= 0) { L.credit = L.bookingType; L.creditBasis = "Chosen on the Manual Add-Ons tab"; return; }
+      if (b && L.segment !== "Additional predicted cohort" && !L.isManual) {
+        L.credit = FY27_creditLabel_(b.nextType) || "Renewal"; L.creditBasis = "Tableau Next Booking Type";
+        return;
+      }
+      const acct = FY27_id15_(L.fullId) || ("B:" + FY27_id15_(L.studentOrgId));
+      const c = FY27_creditFor_(creditEvents, acct, L.productGroup, L.forecastMonth, cfg);
+      L.credit = c.credit; L.creditBasis = c.basis;
+    });
+  }
+
   /* ---- 3. Group detail lines: one row per account x billing org x product group x month x credit x status ---- */
   if (!cfg.TAG_CREDIT) lines.forEach(function (d) { d.credit = ""; d.creditBasis = ""; });
   const detail = lines;
@@ -1722,13 +1861,14 @@ function FY27_buildForecast(input, cfg) {
       lines: lines.length,
       detailLines: detail.length,
       composition: (function () {
-        const out = { byCategory: {}, bySource: {}, bySegment: {} };
+        const out = { byCategory: {}, bySource: {}, bySegment: {}, byCredit: {} };
         const add = function (table, key, n, full, weighted) {
           const x = out[table][key] || (out[table][key] = { n: 0, full: 0, weighted: 0 });
           x.n += n; x.full += full; x.weighted += weighted;
         };
         lines.forEach(function (L) {
           add("bySource", L.forecastSource || "(none)", 1, L.forecastAmount, L.weightedAmount);
+          if (L.credit) add("byCredit", L.credit === "Renewal" ? (String(L.forecastSource).indexOf("Tableau") >= 0 ? "Renewal (tied to a baseline row)" : "Renewal (existing client, no baseline)") : L.credit, 1, L.forecastAmount, L.weightedAmount);
           // a combined line (several products / categories) is split back into its parts, scaled to the line's final amount (a CSM amount change keeps the proportions)
           const k = L.partsFull > 0 ? L.forecastAmount / L.partsFull : 1;
           const unchanged = L.calc && L.calc.category === L.expectation;
@@ -1968,11 +2108,12 @@ function FY27_mergeLines_(parts, makeLine) {
 function FY27_retentionSummary_(result, name, group) {
   const b = result.stats.baseline;
   const baseline = group ? ((result.stats.baselineByGroup || {})[group] || 0) : b.tableau + b.adjustmentsTab;
-  const o = { name: name, baseline: baseline, fullGross: 0, weightedGross: 0, fullNet: 0, weightedNet: 0, confirmedGross: 0 };
+  const o = { name: name, baseline: baseline, fullGross: 0, weightedGross: 0, fullNet: 0, weightedNet: 0, confirmedGross: 0, newSalesWeighted: 0, newSalesFull: 0 };
   result.lines.forEach(function (L) {
     if (group && L.productGroup !== group) return;
     const linked = String(L.forecastSource).indexOf("Tableau") >= 0;
     o.fullNet += L.forecastAmount; o.weightedNet += L.weightedAmount;
+    if (L.credit === "New Logo" || L.credit === "Cross Sell") { o.newSalesWeighted += L.weightedAmount; o.newSalesFull += L.forecastAmount; }
     if (linked) {
       o.fullGross += L.forecastAmount; o.weightedGross += L.weightedAmount;
       if (L.expectation === "Captured" || L.expectation === "Expected") o.confirmedGross += L.forecastAmount;
@@ -1981,6 +2122,7 @@ function FY27_retentionSummary_(result, name, group) {
   const pct = function (v) { return baseline ? v / baseline : 0; };
   o.fullGrossPct = pct(o.fullGross); o.weightedGrossPct = pct(o.weightedGross); o.weightedNetPct = pct(o.weightedNet);
   o.fullNetPct = pct(o.fullNet); o.confirmedGrossPct = pct(o.confirmedGross);
+  o.weightedNetExNewPct = pct(o.weightedNet - o.newSalesWeighted);        // net retention without new sales (New Logo / Cross Sell credit)
   return o;
 }
 
@@ -2002,7 +2144,7 @@ function FY27_retentionRows_(modelResults, defaultResult, group) {
     if (m.result) return FY27_retentionSummary_(m.result, m.name, group);
     const base = group ? ((defaultResult.stats.baselineByGroup || {})[group] || 0) : defaultResult.stats.baseline.tableau + defaultResult.stats.baseline.adjustmentsTab;
     return { name: m.name, baseline: base, fullGross: base, weightedGross: base, fullNet: base, weightedNet: base, confirmedGross: base,
-      fullGrossPct: 1, weightedGrossPct: 1, weightedNetPct: 1, fullNetPct: 1, confirmedGrossPct: 1 };
+      fullGrossPct: 1, weightedGrossPct: 1, weightedNetPct: 1, fullNetPct: 1, confirmedGrossPct: 1, weightedNetExNewPct: 1, newSalesWeighted: 0, newSalesFull: 0 };
   });
 }
 
@@ -2105,9 +2247,9 @@ const FY27_CSM_INPUTS = FY27_CSM_EDITS.map(function (x) { return x[0]; }).concat
 const FY27_CSM_TAIL = ["Saved?", "Why (flags)", "Line Key"].concat(FY27_CSM_EDITS.map(function (x) { return x[2]; }));
 // to the right: rating, what kind of line it is, which cohorts it is made of, then the IDs (to copy into Manual Add-Ons / Account Merges) and the source
 const FY27_CSM_DETAIL = [
-  ["Rating", "rating"], ["Timing vs Baseline", "timing"],
+  ["Rating", "rating"], ["Timing vs Baseline", "timing"], ["Credit Type", "credit"],
   ["Booking Type", "bookingType"], ["Cohort Names", "cohortNames"], ["Cohort Codes", "cohortCodes"], ["Est. Students", "estStudents"], ["Price Per Student", "price", "money"],
-  ["Prior-Year Cohorts", "priorCohorts"], ["Contract End", "contractEnd"], ["Weight", "weight", "pct"], ["Weight Basis", "segment"], ["Booked Early (counted in prior year) $", "earlyAmount", "money"],
+  ["Prior-Year Cohorts", "priorCohorts"], ["Contract End", "contractEnd"], ["Weight", "weight", "pct"], ["Weight Basis", "segment"], ["Booked Early (counted in prior year) $", "earlyAmount", "money"], ["Credit Basis", "creditBasis"],
   ["Full ID", "fullId"], ["Student Org ID", "studentOrgId"], ["Source", "forecastSource"]
 ];
 
@@ -2230,8 +2372,14 @@ function FY27_readmeLines_(cfg) {
     ["SAME ACCOUNT, TWO IDs (e.g. a separate Billing ID created just for one booking)"],
     ["Add a row on the '" + cfg.SHEETS.MERGES + "' tab: From ID = the duplicate, Into ID = the main account (either can be a Full ID or Student Org ID). After the next refresh both count as one account. The Status column confirms."],
     [""],
+    ["SALES CREDIT (Credit Type column)"],
+    ["Kaplan's 12 / 18 month policy: the first 12 months of a product group earn New Logo or Cross Sell credit, and a client needs 18+ months since its last booking of that group to earn it again. Lines tied to a " + (cfg.FORECAST_YEAR - 1) + " baseline row are Renewal (Tableau's Next Booking Type). Lines with no baseline get the credit the policy gives them. If a billing account is wrong (a second ID for the same client), merge it on the '" + cfg.SHEETS.MERGES + "' tab so the history lands on one account."],
+    [""],
     ["NEW OR DORMANT PROGRAMS START AT $0"],
     ["A first-time cohort for a program the client has not booked since last year (or never) shows Not Expected with $0 and the OTC value in the Why column. If it is really coming, type the amount in Forecast $ and it counts as Expected."],
+    [""],
+    ["NEW ACCOUNTS (no " + (cfg.FORECAST_YEAR - 1) + " bookings)"],
+    ["A client with signed cohorts in OTC but no bookings last year still shows up, owned by its Salesforce CSM, at $0 (Not Expected) with the OTC value in the Why column. Type the amount in Forecast $ to turn it on."],
     [""],
     ["iHP ACCOUNTS"],
     ["iHP lines for accounts that are not on the active iHP list (tab '" + cfg.SHEETS.IHP_ACTIVE + "') are ignored completely - they do not appear here. If a CSM expects one, add it on the '" + cfg.SHEETS.MANUAL + "' tab."],
@@ -2265,7 +2413,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
 
@@ -2389,13 +2537,15 @@ function FY27_run() {
     FY27_addLinkIds_(ihpSheet, ihp.rows);
     const carrySheet = ss.getSheetByName(cfg.SHEETS.CARRY);                                    // optional: current prior-year Nov/Dec forecast
     const carry = carrySheet ? FY27_gridToRows_(carrySheet.getDataRange().getValues()) : { rows: [] };
+    const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
+    const rawHistory = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : [];       // booking history (credit policy, retention history)
     const adjSheet = cfg.USE_ADJUSTMENTS_TAB ? ss.getSheetByName(cfg.SHEETS.ADJUSTMENTS) : null;   // optional: negative adjustments live here
     const adjustments = adjSheet ? FY27_gridToRows_(adjSheet.getDataRange().getValues()) : { rows: [] };
 
     ss.toast("Building forecast (" + tableau.rows.length + " baseline rows, " + otc.rows.length + " OTC rows)...", "FY27 Forecast", 8);
     const input = {
       tableau: tableau.rows, otc: otc.rows, salesforce: sf.rows, overrides: ov.rows,
-      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, baselineTags: tags.rows, ihpActive: ihp.rows, now: new Date()
+      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, history: rawHistory, baselineTags: tags.rows, ihpActive: ihp.rows, now: new Date()
     };
     const result = FY27_buildForecast(input, cfg);
 
@@ -2407,13 +2557,12 @@ function FY27_run() {
         ss.toast("Comparing models...", "FY27 Forecast", 8);
         retention.models = FY27_retentionModels_(input, cfg, result);
       }
-      const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
-      if (rawSheet) retention.history = FY27_historicalRetention_(FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows, FY27_addMonths_(result.stats.actualsThrough, -1));
+      if (rawSheet) retention.history = FY27_historicalRetention_(rawHistory, FY27_addMonths_(result.stats.actualsThrough, -1));
       const refSheet = ss.getSheetByName(cfg.SHEETS.BT_FINAL);
       if (refSheet) retention.team2026 = FY27_team2026Retention_(FY27_gridToRows_(refSheet.getDataRange().getValues()).rows);
       // the same comparison for each product group (a group that is doing badly hides inside the overall rate)
       if (cfg.RETENTION_MODELS) {
-        const rawRows2 = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : null;
+        const rawRows2 = rawSheet ? rawHistory : null;
         const refRows2 = refSheet ? FY27_gridToRows_(refSheet.getDataRange().getValues()).rows : null;
         retention.byGroup = FY27_retentionByGroup_(input, cfg, result, rawRows2, FY27_addMonths_(result.stats.actualsThrough, -1), refRows2);
       }
@@ -2555,12 +2704,12 @@ function FY27_writeReview_(ss, result, retention) {
   // predicted retention under each model, next to what retention actually was
   const retHdrs = [];
   if (retention && retention.models && retention.models.length) {
-    retHdrs.push(add(["Predicted retention by model", "Forecast $ (full)", "Weighted $", "Gross retention (full)", "Gross retention (weighted)", "Net retention (weighted)", "Confirmed only (gross)"]));
+    retHdrs.push(add(["Predicted retention by model", "Forecast $ (full)", "Weighted $", "Gross retention (full)", "Gross retention (weighted)", "Net retention (weighted)", "Confirmed only (gross)", "Net excl. new sales (weighted)"]));
     retention.models.forEach(function (m) {
-      const rr = add([m.name, m.fullNet, m.weightedNet, m.fullGrossPct, m.weightedGrossPct, m.weightedNetPct, m.confirmedGrossPct]);
-      fmt.push([rr, 2, "$#,##0"], [rr, 3, "$#,##0"], [rr, 4, "0.0%"], [rr, 5, "0.0%"], [rr, 6, "0.0%"], [rr, 7, "0.0%"]);
+      const rr = add([m.name, m.fullNet, m.weightedNet, m.fullGrossPct, m.weightedGrossPct, m.weightedNetPct, m.confirmedGrossPct, m.weightedNetExNewPct]);
+      fmt.push([rr, 2, "$#,##0"], [rr, 3, "$#,##0"], [rr, 4, "0.0%"], [rr, 5, "0.0%"], [rr, 6, "0.0%"], [rr, 7, "0.0%"], [rr, 8, "0.0%"]);
     });
-    add(["Retention = forecast / Tableau baseline (" + "$" + Math.round(retention.models[0].baseline).toLocaleString() + "). Gross = lines tied to a Tableau baseline row only; net also counts new and additional OTC cohorts; confirmed = Captured + Expected only."]);
+    add(["Retention = forecast / Tableau baseline (" + "$" + Math.round(retention.models[0].baseline).toLocaleString() + "). Gross = lines tied to a Tableau baseline row only; net also counts every non-baseline line; 'net excl. new sales' takes out lines with New Logo / Cross Sell credit; confirmed = Captured + Expected only."]);
   }
   if (retention && ((retention.history && retention.history.length) || retention.team2026)) {
     retHdrs.push(add(["Actual retention history (raw Tableau)", "Earlier-year $", "Gross $ retention", "Net $ retention", "Logo retention", "Accounts x group", ""]));
@@ -2587,10 +2736,10 @@ function FY27_writeReview_(ss, result, retention) {
   add([]);
   // what the forecast is made of
   const compHdrs = [];
-  [["Forecast category", "byCategory", true], ["Forecast source", "bySource", false], ["Weight basis", "bySegment", false]].forEach(function (sec) {
+  [["Forecast category", "byCategory", true], ["Sales credit (New Logo / Cross Sell = new sales; no baseline)", "byCredit", false], ["Forecast source", "bySource", false], ["Weight basis", "bySegment", false]].forEach(function (sec) {
     const ch = add([sec[0], "Rows", "Full value $", "Weighted $", "Effective weight"]);
     compHdrs.push(ch);
-    const data = s.composition[sec[1]];
+    const data = s.composition[sec[1]] || {};
     Object.keys(data).sort(function (a, b) { return data[b].full - data[a].full; }).forEach(function (k) {
       const x = data[k];
       // effective weight = weighted / full (a category can mix segment weights, e.g. Pending Contract is 60-85% by how long ago the contract ended)
@@ -2837,17 +2986,17 @@ function FY27_writeRetentionGroups_(ss, retention) {
   const rows = [], fmt = [], heads = [];
   const add = function (r) { rows.push(r); return rows.length; };
   const groups = Object.keys(retention.byGroup);
-  const ncol = 10;
+  const ncol = 11;
   add(["Retention by product group"]);
   add(["Predicted retention (this forecast) next to what retention actually was. Gross = renewals only; the 2026 team figure is system-forecast lines only (like for like)."]);
   add([]);
-  heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $"]));
+  heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net excl. new sales (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $", "New sales (weighted $)"]));
   const sumRow = function (label, d) {
     const cur = d.models[3];
     const h = d.history || [];
     const a1 = h.length > 1 ? h[h.length - 2] : null, a2 = h.length ? h[h.length - 1] : null;
-    const r = add([label, cur.baseline, cur.weightedGrossPct, cur.weightedNetPct, cur.confirmedGrossPct, a1 ? a1.grossPct : "", a2 ? a2.grossPct : "", d.team2026 ? d.team2026.pct : "", cur.fullNet, cur.weightedNet]);
-    fmt.push([r, 2, "$#,##0"], [r, 3, "0.0%"], [r, 4, "0.0%"], [r, 5, "0.0%"], [r, 6, "0.0%"], [r, 7, "0.0%"], [r, 8, "0.0%"], [r, 9, "$#,##0"], [r, 10, "$#,##0"]);
+    const r = add([label, cur.baseline, cur.weightedGrossPct, cur.weightedNetExNewPct, cur.confirmedGrossPct, a1 ? a1.grossPct : "", a2 ? a2.grossPct : "", d.team2026 ? d.team2026.pct : "", cur.fullNet, cur.weightedNet, cur.newSalesWeighted || 0]);
+    fmt.push([r, 2, "$#,##0"], [r, 3, "0.0%"], [r, 4, "0.0%"], [r, 5, "0.0%"], [r, 6, "0.0%"], [r, 7, "0.0%"], [r, 8, "0.0%"], [r, 9, "$#,##0"], [r, 10, "$#,##0"], [r, 11, "$#,##0"]);
   };
   groups.forEach(function (g) { sumRow(g, retention.byGroup[g]); });
   if (retention.models && retention.models.length) sumRow("All groups", { models: retention.models, history: retention.history, team2026: retention.team2026 });

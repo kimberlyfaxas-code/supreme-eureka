@@ -12,6 +12,8 @@ CFG.AMOUNT_BASIS = "otc";   // legacy amount tests; "min" / "baseline" are teste
 CFG.USE_ADJUSTMENTS_TAB = true;   // engine tests feed the Adjustments tab in explicitly   // credit logic is tested with the switch on; see test 22 for off
 CFG.ACTUALS_THROUGH = "2026-11";
 CFG.DORMANT_PROGRAM_ACTION = "weight";   // legacy tests; the shipped default is "zero" (test 61)
+CFG.INCLUDE_NOT_IN_TABLEAU = false;   // legacy tests leave accounts missing from Tableau out; see test 78
+CFG.NOT_IN_TABLEAU_ACTION = "keep";
 CFG.PENDING_WEIGHT_BY_RATING = null;   // legacy tests use the segment rules; rating weights are tested in 73
 CFG.EARLY_BOOKED_TREATMENT = "keep";   // legacy tests count booked cohorts as Captured; see tests 55-57 for the prior-year rule
 
@@ -241,8 +243,8 @@ CFG.INCLUDE_NOT_IN_TABLEAU = false;
   const sum = (a) => a.reduce((s, l) => s + l.forecastAmount, 0);
   assert.strictEqual(sum(r.lines), sum(r.detail), "grouping must not change totals");
   const pn = r.lines.find((l) => l.productName === "NCLEX PN Enrichment");
-  assert.strictEqual(pn.credit, "New");   // in Tableau, but cohort has no baseline line -> new sales credit
-  assert.ok(/new sales credit/.test(pn.creditBasis));
+  assert.strictEqual(pn.credit, "Renewal");   // in Tableau, no baseline line for the cohort: an existing client's product (first booked long ago) is Renewal credit, not new sales
+  assert.ok(/Existing/.test(pn.creditBasis));
   // PN program did not book in 2026 (only RN did) and this is a first-time cohort: flagged, At Risk, weighted down (CSM decides)
   assert.strictEqual(pn.expectation, "At Risk");
   assert.strictEqual(pn.forecastAmount, 1500);
@@ -269,7 +271,7 @@ CFG.INCLUDE_NOT_IN_TABLEAU = false;
   const r = run([tab({ "FULL ID": "0014u000025REGRESS", "Next Booking Type": "Renewal", "Prior Booking Type": "New Logo" })], []);
   assert.strictEqual(r.lines[0].credit, "Renewal");
   const n = run([tab({ "FULL ID": "0014u000025REGRESS", "Next Booking Type": "New Logo" })], []);
-  assert.strictEqual(n.lines[0].credit, "New");
+  assert.strictEqual(n.lines[0].credit, "New Logo");
 }
 
 CFG.INCLUDE_NOT_IN_TABLEAU = true;
@@ -280,9 +282,9 @@ CFG.INCLUDE_NOT_IN_TABLEAU = true;
   const within = otc({ "Full ID": F, "Product Group": "MED COURSE", "Product Name": "Step 1", "order_estimated_start_date": "2027-03-01" });
   const after = otc({ "Full ID": F, "Product Group": "MED COURSE", "Product Name": "Step 1", "order_estimated_start_date": "2027-10-01" });
   const r = run([], [done, within, after]);
-  assert.strictEqual(r.lines.find((l) => l.forecastMonth === "2027-03").credit, "New");
+  assert.strictEqual(r.lines.find((l) => l.forecastMonth === "2027-03").credit, "New Logo");
   assert.strictEqual(r.lines.find((l) => l.forecastMonth === "2027-10").credit, "Renewal");
-  assert.ok(/12-month rule/.test(r.lines[0].creditBasis));
+  assert.ok(/Within 12 months/.test(r.lines.find((l) => l.forecastMonth === "2027-03").creditBasis));
 }
 
 // 18. Different credit types in one group-month stay separate rows
@@ -337,7 +339,7 @@ CFG.INCLUDE_NOT_IN_TABLEAU = true;
   const sep = r.lines.find((l) => l.forecastMonth === "2027-09");
   assert.strictEqual(sep.forecastAmount, 800);
   assert.strictEqual(sep.expectation, "Expected");
-  assert.strictEqual(sep.credit, "New");
+  assert.strictEqual(sep.credit, "Renewal");   // an existing client adding a cohort to a product it has booked for years: Renewal credit (expansion), not new sales
   assert.strictEqual(r.lines.find((l) => l.forecastMonth === "2027-02").credit, "Renewal");
 }
 
@@ -1359,5 +1361,77 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(sug("2026-05")[0], "Negative adjustment");
   const out = E.FY27_baselineReviewRows_(r.baselineRows);
   assert.ok(out.some((row) => /Large:/.test(row[E.FY27_BASELINE_COLUMNS.indexOf("Looks like")])));
+})();
+// 77. Kaplan 12 / 18 month sales-credit policy for lines with no baseline row
+(function () {
+  const H = (acct, group, type, mo, amt) => ({ "Crosstab Level 1": acct + " (0013b00001" + acct.slice(0, 5).toUpperCase() + ")", "Crosstab Level 2": group, "Crosstab Level 3": "x", "Crosstab Level 4": type,
+    "Crosstab Level 5": "CSM", "Transaction Date Group": mo, "Metric value Sales": String(amt) });
+  const bill = (acct) => "0013b00001" + acct.slice(0, 5).toUpperCase();
+  const cr = (ev, acct, group, month) => E.FY27_creditFor_(ev, acct, group, month, CFG);
+  const toFull = {};
+  // Account A: new logo in Mar-26 (nursing), still active -> within 12 months = New Logo, afterwards = Renewal
+  const evA = E.FY27_buildCreditEvents_([H("Alpha", "NURSING COURSE", "New Logo", "Mar-26", 1000)], [], { [bill("Alpha").slice(0, 15)]: "FULL_A" });
+  assert.strictEqual(cr(evA, "FULL_A", "NURSING COURSE", "2027-01").credit, "New Logo", "10 months after the first booking");
+  assert.strictEqual(cr(evA, "FULL_A", "NURSING COURSE", "2027-03").credit, "Renewal", "12 months after the first booking");
+  // a product group the client never booked, but the client is active -> Cross Sell
+  assert.strictEqual(cr(evA, "FULL_A", "MED COURSE", "2027-02").credit, "Cross Sell");
+  // client that last booked 20 months earlier comes back -> New Logo (nothing recent in any group)
+  const evB = E.FY27_buildCreditEvents_([H("Bravo", "NURSING COURSE", "Renewal", "Mar-25", 1000)], [], { [bill("Bravo").slice(0, 15)]: "FULL_B" });
+  assert.strictEqual(cr(evB, "FULL_B", "NURSING COURSE", "2027-02").credit, "New Logo");
+  assert.ok(/returning client/.test(cr(evB, "FULL_B", "NURSING COURSE", "2027-02").basis));
+  // 17 months since the last booking is NOT a lapse -> Renewal
+  assert.strictEqual(cr(evB, "FULL_B", "NURSING COURSE", "2026-08").credit, "Renewal");
+  // returning to a product group while the client is active in another group -> Cross Sell
+  const evC = E.FY27_buildCreditEvents_([H("Charlie", "NURSING COURSE", "Renewal", "Mar-25", 1000), H("Charlie", "MED COURSE", "Renewal", "Oct-26", 500)], [], { [bill("Charlie").slice(0, 15)]: "FULL_C" });
+  assert.strictEqual(cr(evC, "FULL_C", "NURSING COURSE", "2027-03").credit, "Cross Sell");
+  // adjustments (net negative) are not bookings
+  const evD = E.FY27_buildCreditEvents_([H("Delta", "NURSING COURSE", "New Logo", "Mar-26", 1000), H("Delta", "NURSING COURSE", "New Logo", "Mar-26", -1000)], [], { [bill("Delta").slice(0, 15)]: "FULL_D" });
+  assert.strictEqual(cr(evD, "FULL_D", "NURSING COURSE", "2027-01").credit, "New Logo", "no booking in the data at all");
+  assert.ok(/No earlier bookings/.test(cr(evD, "FULL_D", "NURSING COURSE", "2027-01").basis));
+  // end to end: an OTC-only cohort for an account that first booked in Oct-26 is New Logo; baseline-driven lines take Tableau's Next Booking Type (Renewal)
+  const F = "0014u000025CRED00001";
+  const hist = [{ "Crosstab Level 1": "Credit College (0013b00001CRED01)", "Crosstab Level 2": "NURSING COURSE", "Crosstab Level 3": "x", "Crosstab Level 4": "New Logo", "Crosstab Level 5": "C", "Transaction Date Group": "Oct-26", "Metric value Sales": "5000" }];
+  const r = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": F, "Billing ID": "0013b00001CRED01", "Baseline Booking Month - Tableau": "10/1/2026", "Forecast Month - Tableau": "10/1/2027", "Baseline Amount - Tableau": "5000", "Prior Booking Type": "New Logo", "Next Booking Type": "Renewal" })],
+    otc: [otc({ "Full ID": F, "order_estimated_start_date": "2027-02-01", "Estimated or Actual Order Total": "2000" }), otc({ "Full ID": F, "order_estimated_start_date": "2027-10-01", "Estimated or Actual Order Total": "5000" })],
+    salesforce: [], overrides: [], adjustments: [], history: hist, now: new Date(2026, 10, 23) }, CFG);
+  const feb = r.lines.find((l) => l.forecastMonth === "2027-02");
+  assert.strictEqual(feb.credit, "New Logo", JSON.stringify(r.lines.map((l) => [l.forecastMonth, l.credit, l.creditBasis])));
+  assert.strictEqual(r.lines.find((l) => l.forecastMonth === "2027-10").credit, "Renewal");
+  assert.ok(r.stats.composition.byCredit["New Logo"], "credit composition is reported");
+})();
+
+// 78. Accounts with no baseline-year bookings: their OTC cohorts are lines at $0 (Not Expected) until a CSM turns them on, owned by the Salesforce CSM; New Logo credit
+(function () {
+  CFG.INCLUDE_NOT_IN_TABLEAU = true; CFG.NOT_IN_TABLEAU_ACTION = "zero";
+  const F = "0014u000025NEWACC0001";
+  const sf = [{ "FULL ID": F, "Student Org Id": "0013b00001NEWACC1", "Account Name": "New Account U", "Rating": "Green", "Client Success Manager": "Onboarding CSM" }];
+  const run = (ov) => E.FY27_buildForecast({ tableau: [], otc: [otc({ "Full ID": F, "Account Name": "New Account U", "order_estimated_start_date": "2027-02-01", "Estimated or Actual Order Total": "6000" })],
+    salesforce: sf, overrides: ov || [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  const r = run();
+  assert.strictEqual(r.lines.length, 1);
+  const L = r.lines[0];
+  assert.strictEqual(L.csm, "Onboarding CSM");
+  assert.strictEqual(L.forecastAmount, 0); assert.strictEqual(L.expectation, "Not Expected"); assert.strictEqual(L.valueIfBooked, 6000);
+  assert.strictEqual(L.credit, "New Logo");
+  assert.ok(L.flags.some((f) => /forecast \$0 until confirmed/.test(f)));
+  const r2 = run([{ "Line Key": L.key, "Override Amount": "6000" }]);
+  assert.strictEqual(r2.lines[0].forecastAmount, 6000); assert.strictEqual(r2.lines[0].expectation, "Expected");
+  CFG.INCLUDE_NOT_IN_TABLEAU = false; CFG.NOT_IN_TABLEAU_ACTION = "keep";
+})();
+
+// 79. A merged billing ID follows the main account in the credit history too (the Johns Hopkins case)
+(function () {
+  const MAIN = "0014u000025MAINCR001", MAINB = "0013b00001MAINCR1", DUPB = "0013b00001DUPCRE1";
+  const rows = [tab({ "FULL ID": MAIN, "Billing ID": MAINB, "Account Name": "Johns Hopkins", "Baseline Booking Month - Tableau": "2/1/2025", "Forecast Month - Tableau": "2/1/2026", "Baseline Amount - Tableau": "1000" }),
+    tab({ "FULL ID": MAIN, "Billing ID": DUPB, "Account Name": "JHU booking acct", "Baseline Booking Month - Tableau": "11/1/2026", "Forecast Month - Tableau": "11/1/2027", "Baseline Amount - Tableau": "500" })];
+  const hist = [{ "Crosstab Level 1": "JHU booking acct (" + DUPB + ")", "Crosstab Level 2": "NURSING COURSE", "Crosstab Level 3": "x", "Crosstab Level 4": "New Logo", "Crosstab Level 5": "C", "Transaction Date Group": "Nov-26", "Metric value Sales": "500" },
+    { "Crosstab Level 1": "Johns Hopkins (" + MAINB + ")", "Crosstab Level 2": "NURSING COURSE", "Crosstab Level 3": "x", "Crosstab Level 4": "Renewal", "Crosstab Level 5": "C", "Transaction Date Group": "Feb-25", "Metric value Sales": "1000" }];
+  const o = [otc({ "Full ID": MAIN, "order_estimated_start_date": "2027-03-01", "Estimated or Actual Order Total": "700" })];
+  const run = (merges) => E.FY27_buildForecast({ tableau: rows, otc: o, salesforce: [], overrides: [], adjustments: [], history: hist, merges, now: new Date(2026, 10, 23) }, CFG);
+  const find = (r) => r.lines.find((l) => l.forecastMonth === "2027-03");
+  assert.ok(find(run([])), "the cohort is a line");
+  const merged = run([{ "From ID": DUPB, "Into ID": MAINB, __row: 2 }]);
+  assert.ok(find(merged).creditBasis.length > 0);
+  assert.ok(merged.stats.mergeResults[0].status.indexOf("Applied") === 0);
 })();
 console.log("all engine tests passed");

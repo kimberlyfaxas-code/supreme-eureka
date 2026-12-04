@@ -117,13 +117,15 @@ function FY27_run() {
     FY27_addLinkIds_(ihpSheet, ihp.rows);
     const carrySheet = ss.getSheetByName(cfg.SHEETS.CARRY);                                    // optional: current prior-year Nov/Dec forecast
     const carry = carrySheet ? FY27_gridToRows_(carrySheet.getDataRange().getValues()) : { rows: [] };
+    const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
+    const rawHistory = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : [];       // booking history (credit policy, retention history)
     const adjSheet = cfg.USE_ADJUSTMENTS_TAB ? ss.getSheetByName(cfg.SHEETS.ADJUSTMENTS) : null;   // optional: negative adjustments live here
     const adjustments = adjSheet ? FY27_gridToRows_(adjSheet.getDataRange().getValues()) : { rows: [] };
 
     ss.toast("Building forecast (" + tableau.rows.length + " baseline rows, " + otc.rows.length + " OTC rows)...", "FY27 Forecast", 8);
     const input = {
       tableau: tableau.rows, otc: otc.rows, salesforce: sf.rows, overrides: ov.rows,
-      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, baselineTags: tags.rows, ihpActive: ihp.rows, now: new Date()
+      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, history: rawHistory, baselineTags: tags.rows, ihpActive: ihp.rows, now: new Date()
     };
     const result = FY27_buildForecast(input, cfg);
 
@@ -135,13 +137,12 @@ function FY27_run() {
         ss.toast("Comparing models...", "FY27 Forecast", 8);
         retention.models = FY27_retentionModels_(input, cfg, result);
       }
-      const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
-      if (rawSheet) retention.history = FY27_historicalRetention_(FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows, FY27_addMonths_(result.stats.actualsThrough, -1));
+      if (rawSheet) retention.history = FY27_historicalRetention_(rawHistory, FY27_addMonths_(result.stats.actualsThrough, -1));
       const refSheet = ss.getSheetByName(cfg.SHEETS.BT_FINAL);
       if (refSheet) retention.team2026 = FY27_team2026Retention_(FY27_gridToRows_(refSheet.getDataRange().getValues()).rows);
       // the same comparison for each product group (a group that is doing badly hides inside the overall rate)
       if (cfg.RETENTION_MODELS) {
-        const rawRows2 = rawSheet ? FY27_gridToRows_(rawSheet.getDataRange().getValues()).rows : null;
+        const rawRows2 = rawSheet ? rawHistory : null;
         const refRows2 = refSheet ? FY27_gridToRows_(refSheet.getDataRange().getValues()).rows : null;
         retention.byGroup = FY27_retentionByGroup_(input, cfg, result, rawRows2, FY27_addMonths_(result.stats.actualsThrough, -1), refRows2);
       }
@@ -283,12 +284,12 @@ function FY27_writeReview_(ss, result, retention) {
   // predicted retention under each model, next to what retention actually was
   const retHdrs = [];
   if (retention && retention.models && retention.models.length) {
-    retHdrs.push(add(["Predicted retention by model", "Forecast $ (full)", "Weighted $", "Gross retention (full)", "Gross retention (weighted)", "Net retention (weighted)", "Confirmed only (gross)"]));
+    retHdrs.push(add(["Predicted retention by model", "Forecast $ (full)", "Weighted $", "Gross retention (full)", "Gross retention (weighted)", "Net retention (weighted)", "Confirmed only (gross)", "Net excl. new sales (weighted)"]));
     retention.models.forEach(function (m) {
-      const rr = add([m.name, m.fullNet, m.weightedNet, m.fullGrossPct, m.weightedGrossPct, m.weightedNetPct, m.confirmedGrossPct]);
-      fmt.push([rr, 2, "$#,##0"], [rr, 3, "$#,##0"], [rr, 4, "0.0%"], [rr, 5, "0.0%"], [rr, 6, "0.0%"], [rr, 7, "0.0%"]);
+      const rr = add([m.name, m.fullNet, m.weightedNet, m.fullGrossPct, m.weightedGrossPct, m.weightedNetPct, m.confirmedGrossPct, m.weightedNetExNewPct]);
+      fmt.push([rr, 2, "$#,##0"], [rr, 3, "$#,##0"], [rr, 4, "0.0%"], [rr, 5, "0.0%"], [rr, 6, "0.0%"], [rr, 7, "0.0%"], [rr, 8, "0.0%"]);
     });
-    add(["Retention = forecast / Tableau baseline (" + "$" + Math.round(retention.models[0].baseline).toLocaleString() + "). Gross = lines tied to a Tableau baseline row only; net also counts new and additional OTC cohorts; confirmed = Captured + Expected only."]);
+    add(["Retention = forecast / Tableau baseline (" + "$" + Math.round(retention.models[0].baseline).toLocaleString() + "). Gross = lines tied to a Tableau baseline row only; net also counts every non-baseline line; 'net excl. new sales' takes out lines with New Logo / Cross Sell credit; confirmed = Captured + Expected only."]);
   }
   if (retention && ((retention.history && retention.history.length) || retention.team2026)) {
     retHdrs.push(add(["Actual retention history (raw Tableau)", "Earlier-year $", "Gross $ retention", "Net $ retention", "Logo retention", "Accounts x group", ""]));
@@ -315,10 +316,10 @@ function FY27_writeReview_(ss, result, retention) {
   add([]);
   // what the forecast is made of
   const compHdrs = [];
-  [["Forecast category", "byCategory", true], ["Forecast source", "bySource", false], ["Weight basis", "bySegment", false]].forEach(function (sec) {
+  [["Forecast category", "byCategory", true], ["Sales credit (New Logo / Cross Sell = new sales; no baseline)", "byCredit", false], ["Forecast source", "bySource", false], ["Weight basis", "bySegment", false]].forEach(function (sec) {
     const ch = add([sec[0], "Rows", "Full value $", "Weighted $", "Effective weight"]);
     compHdrs.push(ch);
-    const data = s.composition[sec[1]];
+    const data = s.composition[sec[1]] || {};
     Object.keys(data).sort(function (a, b) { return data[b].full - data[a].full; }).forEach(function (k) {
       const x = data[k];
       // effective weight = weighted / full (a category can mix segment weights, e.g. Pending Contract is 60-85% by how long ago the contract ended)
@@ -565,17 +566,17 @@ function FY27_writeRetentionGroups_(ss, retention) {
   const rows = [], fmt = [], heads = [];
   const add = function (r) { rows.push(r); return rows.length; };
   const groups = Object.keys(retention.byGroup);
-  const ncol = 10;
+  const ncol = 11;
   add(["Retention by product group"]);
   add(["Predicted retention (this forecast) next to what retention actually was. Gross = renewals only; the 2026 team figure is system-forecast lines only (like for like)."]);
   add([]);
-  heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $"]));
+  heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net excl. new sales (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $", "New sales (weighted $)"]));
   const sumRow = function (label, d) {
     const cur = d.models[3];
     const h = d.history || [];
     const a1 = h.length > 1 ? h[h.length - 2] : null, a2 = h.length ? h[h.length - 1] : null;
-    const r = add([label, cur.baseline, cur.weightedGrossPct, cur.weightedNetPct, cur.confirmedGrossPct, a1 ? a1.grossPct : "", a2 ? a2.grossPct : "", d.team2026 ? d.team2026.pct : "", cur.fullNet, cur.weightedNet]);
-    fmt.push([r, 2, "$#,##0"], [r, 3, "0.0%"], [r, 4, "0.0%"], [r, 5, "0.0%"], [r, 6, "0.0%"], [r, 7, "0.0%"], [r, 8, "0.0%"], [r, 9, "$#,##0"], [r, 10, "$#,##0"]);
+    const r = add([label, cur.baseline, cur.weightedGrossPct, cur.weightedNetExNewPct, cur.confirmedGrossPct, a1 ? a1.grossPct : "", a2 ? a2.grossPct : "", d.team2026 ? d.team2026.pct : "", cur.fullNet, cur.weightedNet, cur.newSalesWeighted || 0]);
+    fmt.push([r, 2, "$#,##0"], [r, 3, "0.0%"], [r, 4, "0.0%"], [r, 5, "0.0%"], [r, 6, "0.0%"], [r, 7, "0.0%"], [r, 8, "0.0%"], [r, 9, "$#,##0"], [r, 10, "$#,##0"], [r, 11, "$#,##0"]);
   };
   groups.forEach(function (g) { sumRow(g, retention.byGroup[g]); });
   if (retention.models && retention.models.length) sumRow("All groups", { models: retention.models, history: retention.history, team2026: retention.team2026 });
