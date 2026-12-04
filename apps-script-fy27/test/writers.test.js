@@ -47,7 +47,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -157,6 +157,28 @@ assert.strictEqual(ovWrites.length, 0, "calculated columns do not write override
 // editing another sheet does nothing
 api.FY27_onEdit_({ range: sheets[CFG.SHEETS.FORECAST].getRange(2, 2, 1, 1) });
 assert.strictEqual(ovWrites.length, 0);
+
+// OTC Review tab, its store, and the edit sync
+{
+  api.FY27_writeOtcReview_(ss, { otcRows: [{ key: "O:1", account: "A", group: "NURSING COURSE", productName: "P", cohortName: "C", cohortCode: "", month: "2027-02", status: "Roster", booked: false, students: 10, price: 100, total: 1000, contractEnd: "", orderId: "1", notInTableau: "", tag: "", comment: "", usage: "Own line" }] });
+  const orv = sheets[CFG.SHEETS.OTC_REVIEW];
+  assert.ok(orv.writes.length >= 1 && orv.filterCreated, "OTC Review written with a filter");
+  const ostore = api.FY27_ensureOtcTagsSheet_();
+  api.FY27_writeOtcTagStatus_(ostore, {});
+  const oh = api.FY27_OTC_COLUMNS;
+  const orow = oh.map(() => "");
+  orow[oh.indexOf("OTC Key")] = "O:1"; orow[oh.indexOf("Account")] = "A"; orow[oh.indexOf("OTC Tag")] = "Bad OTC data - exclude";
+  orv.getLastColumn = () => oh.length;
+  orv.readValues = (r) => (r === 1 ? [oh] : [orow]);
+  ostore.getLastRow = () => 1; ostore.getLastColumn = () => 10;
+  const ow = [];
+  const og2 = ostore.getRange;
+  ostore.getRange = (r, c, nr, nc) => { const g = og2(r, c, nr, nc); const sv = g.setValues; g.setValues = function (v) { if (r === 2) ow.push(v); return sv.call(this, v); }; return g; };
+  api.FY27_onEdit_({ range: orv.getRange(2, oh.indexOf("OTC Tag") + 1, 1, 1) });
+  assert.strictEqual(ow.length, 1, "OTC tag written to the OTC Tags store");
+  assert.strictEqual(ow[0][0][0], "O:1");
+  assert.strictEqual(ow[0][0][5], "Bad OTC data - exclude");
+}
 
 // Baseline Review tab, its store, and the edit sync
 {

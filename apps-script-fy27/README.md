@@ -174,6 +174,13 @@ the row stays on the list, greyed, so it can be undone); *One-time fee - keep in
 billing ID + full ID + product group + product + baseline month + amount (+ a count for identical repeats), so a tag survives a re-paste of the same data; if the Tableau row itself changes the tag
 shows `NOT FOUND` on `Baseline Tags` and in the Review count. The source tabs are never edited.
 
+## Cleaning OTC noise (`OTC Review` tab, `OTC Tags` store)
+OTC is being replaced by another billing system, so bad OTC rows are tagged, not deleted. `OTC Review` lists every OTC cohort that starts in the forecast year (account, product, cohort, start month, students, price, total)
+with a yellow **OTC Tag** dropdown, a **Comment**, and a **How it is used** column (matched to a baseline line, its own line and its category, left out and why, or excluded by tag).
+Tags (`OTC_TAGS`): the four *exclude* tags (bad data, duplicate order, test / placeholder, not a real cohort) remove the row from the forecast, the baseline matching, the booking history and the coverage totals;
+*Checked - correct* is a note only. Excluded rows stay on the tab, greyed, with their tag and comment, so the information is kept. Edits are saved to `OTC Tags` as they are typed and applied at the next refresh; clear the cell to undo.
+Rows are keyed on the OTC order id (`order_enrollment_id`), else on full ID + cohort + month + total + product (+ a count for identical repeats), so a tag survives a re-paste of the export; a tag whose row changed shows `NOT FOUND` on `OTC Tags` and in the Review count.
+
 ## Retention by product group (`Retention by Group` tab)
 The Review tab's retention models are overall rates, so a weak group (e.g. Med) hides inside them. `Retention by Group` repeats the comparison per product group (`PRODUCT_GROUPS`):
 a one-line-per-group summary on top (baseline $, predicted gross / net / confirmed-only retention from the current model, actual gross retention for the last two year pairs from the raw Tableau

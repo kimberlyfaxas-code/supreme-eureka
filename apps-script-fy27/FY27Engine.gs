@@ -496,6 +496,7 @@ function FY27_normOtc_(r, cfg) {
   const fin = FY27_num_(FY27_pick_(r, ["order_enrollment_final"]));
   return {
     row: r.__row,
+    orderId: FY27_str_(FY27_pick_(r, ["order_enrollment_id"])),
     fullId: FY27_id15_(FY27_pick_(r, ["Full ID", "account_business_org_id"])),
     accountName: FY27_str_(r["Account Name"]),
     group: group,
@@ -623,7 +624,29 @@ function FY27_buildForecast(input, cfg) {
     ? now.getFullYear() + "-" + FY27_pad2_(now.getMonth() + 1)
     : FY27_monthKey_(cfg.ACTUALS_THROUGH);
 
-  const otcAll = input.otc.map(function (r, i) { const o = FY27_normOtc_(r, cfg); if (!o.row) o.row = "i" + i; return o; }).filter(function (o) { return o.fullId; });
+  const otcAllRaw = input.otc.map(function (r, i) { const o = FY27_normOtc_(r, cfg); if (!o.row) o.row = "i" + i; return o; }).filter(function (o) { return o.fullId; });
+  // OTC tags (the "OTC Review" tab): a bad OTC row is excluded from everything (matching, history, the forecast) but stays visible on the review tab with its tag
+  const otcTagByKey = {};
+  (input.otcTags || []).forEach(function (r) { const k = FY27_str_(r["OTC Key"]); if (k && (FY27_str_(r["Tag"]) || FY27_str_(r["Comment"]))) otcTagByKey[k] = r; });
+  const otcTagCfg = {};
+  (cfg.OTC_TAGS || []).forEach(function (t) { otcTagCfg[t.name] = t.action; });
+  const otcOcc = {};
+  otcAllRaw.forEach(function (o) {
+    const k0 = o.orderId ? "O:" + o.orderId : [o.fullId, o.cohortName, o.month, o.total.toFixed(2), o.productName].join("|");
+    otcOcc[k0] = (otcOcc[k0] || 0) + 1;
+    o.key = o.orderId ? k0 : k0 + "|" + otcOcc[k0];
+    const t = otcTagByKey[o.key];
+    o.tag = t ? FY27_str_(t["Tag"]) : ""; o.tagComment = t ? FY27_str_(t["Comment"]) : ""; o.tagAction = o.tag ? (otcTagCfg[o.tag] || "") : "";
+    o.usage = "";
+  });
+  const otcTagStatus = {};
+  Object.keys(otcTagByKey).forEach(function (k) { otcTagStatus[k] = otcAllRaw.some(function (o) { return o.key === k; }) ? "Applied" : "Not found"; });
+  const otcExcluded = { rows: 0, value: 0 };
+  otcAllRaw.forEach(function (o) { if (o.tagAction === "remove") { otcExcluded.rows++; otcExcluded.value += o.total; o.usage = "Excluded by tag"; } });
+  otcExcluded.value = FY27_round2_(otcExcluded.value);
+  const otcAll = otcAllRaw.filter(function (o) { return o.tagAction !== "remove"; });
+  const otcByRowKey = {};
+  otcAllRaw.forEach(function (o) { otcByRowKey[o.row] = o; });
   // Rows from the separate Adjustments tab (mostly negative adjustments) are baseline too: they count in the
   // baseline, are never forecast. Mapped onto the Tableau column names so one code path handles both.
   const adjRows = (input.adjustments || []).map(function (r) {
@@ -704,9 +727,11 @@ function FY27_buildForecast(input, cfg) {
   }
   const ignoredRoster = { cohorts: 0, value: 0 };
   // OTC rows that land in the forecast year (not flagged DNE)
+  otcAll.forEach(function (o) { if (o.dne) o.usage = "Left out: flagged do-not-expect (DNE) in OTC"; });
   const target = otcAll.filter(function (o) { return !o.dne && FY27_yearOf_(o.month) === year; }).filter(function (o) {
     if (cfg.IGNORE_ROSTER_CHASING_GRAY_BLACK && !o.booked && !o.isRebooking && restrictedAccount(o.fullId)) {
       ignoredRoster.cohorts++; ignoredRoster.value += o.total;
+      o.usage = "Left out: gray / black account (roster chasing ignored)";
       return false;
     }
     return true;
@@ -775,7 +800,7 @@ function FY27_buildForecast(input, cfg) {
     if (best && bestD <= cfg.MATCH_TOLERANCE_MONTHS) {
       if (!assigned.has(best)) assigned.set(best, []);
       assigned.get(best).push(o);
-      usedOtc[o.row] = true;
+      usedOtc[o.row] = true; o.usage = "Matched to a baseline line (baseline month " + best.baseMonth + ")";
     }
   });
 
@@ -828,7 +853,7 @@ function FY27_buildForecast(input, cfg) {
       accountRecordType: "", productGroup: "", productName: "", forecastSource: "",
       priorBookingType: "", nextBookingType: "", adjustment: "", baselineMonth: "", bookingId: "", adjVariance: "",
       contractId: "", contractStart: "", contractEnd: "", forecastMonth: "", forecastQuarter: "",
-      baselineAmount: 0, valueIfBooked: 0, forecastAmount: 0, earlyAmount: 0, baseRow: "", slotMonth: "", baselineParts: null,
+      baselineAmount: 0, valueIfBooked: 0, forecastAmount: 0, earlyAmount: 0, baseRow: "", otcRow: "", slotMonth: "", baselineParts: null,
       estStudents: "", adjStudents: "", price: "", cohortNames: "", cohortCodes: "", priorCohorts: "",
       productCode: "", productType: "", modality: "", otcProgram: "", termMonths: "", reason: "", stage: "", timing: "", isManual: false, manualRow: "",
       bookingType: "", credit: "", creditBasis: "", status: "", expectation: "", weight: 1, weightedAmount: 0, otcEstimate: "", segment: "", flags: [], key: ""
@@ -1018,6 +1043,7 @@ function FY27_buildForecast(input, cfg) {
           if (L.expectation === "Expected") L.expectation = cfg.PENDING_CATEGORY;   // contract pending, no review flag
         }
         applyRatingAndAdj(L, b, !o.booked);
+        L.otcRow = o.row;
         lines.push(L);
       });
       extras.forEach(function (o) {
@@ -1039,6 +1065,7 @@ function FY27_buildForecast(input, cfg) {
         if (!o.booked) { X.weightOverride = cfg.EXTRA_COHORT_WEIGHT; X.segment = "Additional predicted cohort"; }
         X.flags.push(extraNote);
         applyRatingAndAdj(X, null, !o.booked);
+        X.otcRow = o.row; o.usage = "Additional predicted cohort (own line, " + X.expectation + ")";
         lines.push(X);
       });
       writeback[b.row] = {
@@ -1139,6 +1166,7 @@ function FY27_buildForecast(input, cfg) {
     const notInTableau = !tableauIds[o.fullId];
     if (notInTableau && !cfg.INCLUDE_NOT_IN_TABLEAU) {
       excluded.cohorts++; excluded.value += o.total; excluded.accounts[o.fullId] = true;
+      o.usage = "Left out: account has no " + (year - 1) + " bookings (not in Tableau)";
       return;
     }
     const L = makeLine({
@@ -1223,6 +1251,8 @@ function FY27_buildForecast(input, cfg) {
         L.flags.push(noteBase + " - first-time cohort, weighted down. CSM: confirm the program is running, or set Not Expected");
       }
     }
+    L.otcRow = o.row;
+    o.usage = "Own line (no baseline): " + (L.expectation === "Not Expected" ? "$0, Not Expected (" + (L.segment || L.reason) + ")" : L.expectation + " $" + Math.round(L.forecastAmount).toLocaleString());
     lines.push(L);
   });
 
@@ -1325,12 +1355,14 @@ function FY27_buildForecast(input, cfg) {
       if (L.isManual || L.expectation !== "Captured" || !(L.forecastAmount > 0) || FY27_yearOf_(L.forecastMonth) !== year) { keep.push(L); return; }
       earlyBooked.lines++; earlyBooked.value += L.forecastAmount;
       if (!(L.baselineAmount > 0)) {
+        if (L.otcRow && otcByRowKey[L.otcRow]) otcByRowKey[L.otcRow].usage = "Booked early in the prior year (counted there; not a line here)";
         // an OTC cohort with no baseline slot to hold: nothing is forecast, so it is not a line at all. Kept in the totals and the monthly coverage only.
         earlyBooked.onlyLines++; earlyBooked.onlyValue += L.forecastAmount;
         earlyBooked.dropped.push({ month: L.forecastMonth, amount: L.forecastAmount, account: L.accountName, productGroup: L.productGroup, productName: L.productName, cohort: L.cohortNames });
         return;
       }
       L.flags.push("Booked early: $" + Math.round(L.forecastAmount).toLocaleString() + " was signed in " + (year - 1) + " and counts in " + (year - 1) + " bookings, so $0 here (baseline stays)");
+      if (L.otcRow && otcByRowKey[L.otcRow]) otcByRowKey[L.otcRow].usage = "Booked early in the prior year ($0 here; the baseline slot stays)";
       L.earlyAmount = L.forecastAmount;
       L.forecastAmount = 0; L.valueIfBooked = L.valueIfBooked || L.earlyAmount;
       L.expectation = "Not Expected"; L.reason = cfg.EARLY_BOOKED_REASON; L.stage = ""; L.weightOverride = undefined;
@@ -1682,6 +1714,12 @@ function FY27_buildForecast(input, cfg) {
     detail: detail,
     review: review,
     bridge: FY27_bridgeItems_(lines, ihpIgnored.items, cfg),
+    otcRows: otcAllRaw.filter(function (o) { return FY27_yearOf_(o.month) === year; }).map(function (o) {
+      return { key: o.key, account: o.accountName || (sfById[o.fullId] && sfById[o.fullId]["Account Name"]) || o.fullId, fullId: o.fullId, group: o.group, productName: o.productName, cohortName: o.cohortName,
+        cohortCode: o.cohortCode, month: o.month, status: o.status, booked: o.booked, students: o.estStudents, price: o.price, total: o.total, contractEnd: o.contractEnd, orderId: o.orderId,
+        notInTableau: tableauIds[o.fullId] ? "" : "Not in Tableau", tag: o.tag, comment: o.tagComment,
+        usage: o.usage || (o.dne ? "Left out: flagged do-not-expect (DNE) in OTC" : "") };
+    }),
     baselineRows: baseAll.map(function (b) {
       return { key: b.key, csm: FY27_str_(b.raw["Client Success Manager"]), account: FY27_str_(b.raw["Account Name"]), group: b.group, productName: b.productName, baseMonth: b.baseMonth,
         fcMonth: b.fcMonth, amount: b.baseAmt, priorType: b.priorType, isAdj: b.isAdj, rating: b.rating, billingId: b.billingId, fullId: FY27_str_(b.raw["FULL ID"]), bookingId: b.bookingId,
@@ -1715,6 +1753,8 @@ function FY27_buildForecast(input, cfg) {
       ignoredRosterChasing: ignoredRoster,
       earlyBooked: earlyBooked,
       ihpIgnored: ihpIgnored,
+      otcExcluded: otcExcluded,
+      otcTagStatus: otcTagStatus,
       baselineRemoved: baselineRemoved,
       baselineTagStatus: baselineTagStatus,
       ihpSplit: ihpSplit,
@@ -2213,6 +2253,7 @@ function FY27_readmeLines_(cfg) {
     ["Early / On time / Late is worked out for you from the forecast month. To move a month, type the new month over Forecast Month."],
     [""],
     ["CHECKING THE BASELINE (before anything is published)"],
+    ["The tab '" + cfg.SHEETS.OTC_REVIEW + "' lists every OTC cohort for the forecast year. In the yellow OTC Tag column pick an 'exclude' tag for bad OTC data (duplicate, test order, not a real cohort): the row is removed from the forecast, the matching and the booking history at the next refresh, but stays on the tab with its tag and comment. 'Checked - correct' is a note. Saved as you type; clear the cell to undo."],
     ["The tab '" + cfg.SHEETS.BASELINE_REVIEW + "' lists every baseline row (Tableau and Adjustments). In the yellow Baseline Tag column pick: a data error / duplicate (removed from the baseline and from retention), a one-time fee (stays in the baseline but is never forecast), or 'Checked - correct' (a note). Saved as you type, applied at the next refresh; clear the cell to undo. Removed rows stay on the list, greyed out."],
     [""],
     ["SAME ACCOUNT, TWO IDs (e.g. a separate Billing ID created just for one booking)"],

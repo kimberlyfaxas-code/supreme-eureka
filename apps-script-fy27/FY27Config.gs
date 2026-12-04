@@ -11,6 +11,8 @@ const FY27_CFG = {
   SHEETS: {
     CARRY: "FY26Nov_DecForecast",
     MERGES: "Account Merges",
+    OTC_REVIEW: "OTC Review",
+    OTC_TAGS: "OTC Tags",
     DASHBOARD: "Dashboard",
     BRIDGE_DATA: "Bridge Data",
     DASH_HISTORY: "Dashboard History",
@@ -163,6 +165,15 @@ const FY27_CFG = {
   // Flat-fee groups (Med / Allied) keep their own weights unless PENDING_RATING_INCLUDES_FLAT_FEE.
   PENDING_WEIGHT_BY_RATING: { green: 0.90, yellow: 0.80, red: 0.55, gray: 0.50, grey: 0.50, black: 0.25, "default": 0.80 },
   PENDING_RATING_INCLUDES_FLAT_FEE: false,
+  // Tags a reviewer can put on an OTC cohort row (OTC Review tab). "remove" = left out of the forecast, the matching and the booking history, but kept (with its tag) on the review tab;
+  // "note" = just a note on the tab. OTC is being replaced by another billing system, so tagging keeps what was wrong with each row.
+  OTC_TAGS: [
+    { name: "Bad OTC data - exclude", action: "remove" },
+    { name: "Duplicate order - exclude", action: "remove" },
+    { name: "Test / placeholder order - exclude", action: "remove" },
+    { name: "Not a real cohort - exclude", action: "remove" },
+    { name: "Checked - correct", action: "note" }
+  ],
   COMBINE_GROUPS: ["MED COURSE", "ALLIED HEALTH COURSE", "IHUMAN"],
   FLAT_FEE_GROUPS: ["MED COURSE", "ALLIED HEALTH COURSE"],
   FLAT_FEE_OVERAGE_FRACTION: 0.15,
