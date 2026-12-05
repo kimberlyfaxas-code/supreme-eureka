@@ -267,9 +267,9 @@ const FY27_CFG = {
   BOOKING_TYPES: ["New Logo", "Renewal", "Cross Sell"],
 
   // Summary page: predicted retention under each model, next to actual retention history. Re-runs the engine a few times (a bit slower).
-  // The "Forecast Detail" tab (one row per OTC cohort / baseline line, for tracing) is about 60% of the cells the Forecast tabs write and nothing reads it.
-  // Set false to skip it and save that part of the refresh; an old copy of the tab stays as it was.
-  WRITE_DETAIL_TAB: true,
+  // The "Forecast Detail" tab (one row per OTC cohort / baseline line, for tracing) is about 60% of the cells the Forecast tabs write (about 28 seconds) and nothing reads it.
+  // false = skip it; an existing tab is cleared down to a one-line note so a stale copy is never mistaken for current numbers. Set true to write it again.
+  WRITE_DETAIL_TAB: false,
   RETENTION_MODELS: true,
 
   // Credit rule: first N months after a cohort's first booking = New, afterwards = Renewal

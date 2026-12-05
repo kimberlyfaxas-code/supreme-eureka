@@ -194,7 +194,11 @@ function FY27_runOnce_() {
     T.mark("retention models");
 
     FY27_writeForecast_(ss, result.lines, cfg.SHEETS.FORECAST);
-    if (cfg.WRITE_DETAIL_TAB !== false) FY27_writeForecast_(ss, result.detail, cfg.SHEETS.DETAIL);
+    if (cfg.WRITE_DETAIL_TAB) FY27_writeForecast_(ss, result.detail, cfg.SHEETS.DETAIL);
+    else {
+      const detSh = ss.getSheetByName(cfg.SHEETS.DETAIL);
+      if (detSh) { detSh.clear(); detSh.getRange(1, 1).setValue("This tab is not written (WRITE_DETAIL_TAB is false in FY27Config.gs). Set it to true and refresh to get the ungrouped lines back."); }
+    }
     T.mark("forecast tabs");
     FY27_writeReview_(ss, result, retention);
     if (retention && retention.byGroup) FY27_writeRetentionGroups_(ss, retention);
