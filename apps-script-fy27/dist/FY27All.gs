@@ -2453,14 +2453,20 @@ function FY27_flagLikelyAdjustments_(base, otcAll, baseYear, cfg) {
     const k = b.fullId + "|" + b.group + "|" + b.family;
     (groups[k] = groups[k] || []).push(b);
   });
+  // booked OTC cohorts by account + group, built once (the lookup below ran over every OTC row for every group: 17k rows x ~1,500 groups)
+  const otcIdx = {};
+  otcAll.forEach(function (o) {
+    if (o.dne || !o.booked || !o.actStart) return;
+    const ik = o.fullId + "|" + o.group;
+    (otcIdx[ik] = otcIdx[ik] || []).push(o);
+  });
   Object.keys(groups).forEach(function (k) {
     const rows = groups[k];
     const parts = k.split("|");
     if ((cfg.FLAT_FEE_GROUPS || []).some(function (g) { return g.toUpperCase() === rows[0].group.toUpperCase(); })) return;   // add-ons handled by the flat-fee rule
     // normal booking months-of-year for this product: OTC cohort starts (any year) ...
     const normal = {};
-    otcAll.forEach(function (o) {
-      if (o.dne || !o.booked || !o.actStart || o.fullId !== parts[0] || o.group !== parts[1]) return;
+    (otcIdx[parts[0] + "|" + parts[1]] || []).forEach(function (o) {
       if (FY27_familiesCompatible_(parts[2], o.family)) normal[o.actStart.slice(5, 7)] = true;
     });
     rows.forEach(function (r) {
