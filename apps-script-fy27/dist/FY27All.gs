@@ -2235,6 +2235,13 @@ function FY27_buildForecast(input, cfg) {
         L.flags.push("Amount entered on a Not Expected line: counted as Expected");
       }
     }
+    // a line the CSM sets to Not Expected (Lost, Adjustment, ...) counts $0, exactly like a line the engine itself marks Not Expected. The amount it was worth
+    // stays in "Value If Booked" so nothing is lost for tracing or forecast-accuracy tracking, and the bridge sees a lost / not-expected line, not a price variance.
+    if (L.expectation === "Not Expected" && L.forecastAmount !== 0) {
+      L.valueIfBooked = L.valueIfBooked || L.forecastAmount;
+      L.flags.push("Not Expected: forecast set to $0 (value if booked $" + Math.round(L.valueIfBooked).toLocaleString() + " kept)");
+      L.forecastAmount = 0;
+    }
     if (mo) { L.forecastMonth = mo; L.flags.push("Manual override: month"); }
     if (FY27_str_(ov["Comment"])) L.flags.push("Note: " + FY27_str_(ov["Comment"]));
   });
@@ -2846,7 +2853,7 @@ function FY27_readmeLines_(cfg) {
     ["Expected - we expect it to book as shown (counts " + pct("Expected") + " in the weighted forecast)."],
     ["At Risk - could happen but we are not sure (weighted). The 'Why' says what is uncertain."],
     ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer."],
-    ["Not Expected - we do not expect it (counts $0). Pick a reason: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error."],
+    ["Not Expected - we do not expect it (counts $0). Pick a reason: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error. At the next refresh the Forecast $ becomes $0 on its own (you do not need to clear it); the amount it was worth stays in 'Value If Booked' on the Forecast tab."],
     [""],
     ["WEIGHTED $ - the number to use for totals"],
     ["'Forecast $ (full value)' is what the line is worth if it books. 'Weighted $' multiplies it by how likely that kind of line has been to book (Expected 100%, At Risk and Pending Contract lower, Not Expected 0%)."],

@@ -1751,4 +1751,32 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const shared = E.FY27_buildForecast({ tableau: [t1], otc: [], salesforce: [sfRow({}), sfRow({ "FULL ID": "0014u000025KANB0002", "Client Success Manager": "Someone Else" })], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
   assert.strictEqual(shared.lines[0].csm, "", "a Kaplan Account Number on two Salesforce rows is not used");
 }
+// 94. A CSM who sets a line to Not Expected (Lost / Adjustment) gets $0 forecast, the value kept as Value If Booked, and the bridge shows it as lost / not expected
+{
+  const F = "0014u000025NEZERO01";
+  const t = [tab({ "FULL ID": F, "Baseline Amount - Tableau": "4000" })];
+  const base = run(t, []);
+  const key = base.lines[0].key;
+  assert.strictEqual(base.lines[0].forecastAmount, 4000);
+  const lost = run(t, [], [], [{ "Line Key": key, "Forecast Category": "Not Expected", "Not Expected Reason": "Lost" }]);
+  const L = lost.lines[0];
+  assert.strictEqual(L.forecastAmount, 0, "Forecast $ is zeroed, not just the weighted amount");
+  assert.strictEqual(L.weightedAmount, 0);
+  assert.strictEqual(L.valueIfBooked, 4000, "the amount it was worth is kept");
+  assert.ok(L.flags.some((f) => /forecast set to \$0/.test(f)), "a flag says what happened");
+  const steps = lost.bridge.filter((b) => b.key === key).map((b) => b.step + ":" + b.amount);
+  assert.ok(steps.indexOf("Lost logos:-4000") >= 0, "bridge: a lost step, not a price variance: " + steps.join(", "));
+  assert.ok(!steps.some((s) => /^Price \/ volume variance/.test(s)), "no price / volume variance for a lost line");
+  const adj = run(t, [], [], [{ "Line Key": key, "Forecast Category": "Not Expected", "Not Expected Reason": "Adjustment" }]);
+  assert.strictEqual(adj.lines[0].forecastAmount, 0);
+  assert.ok(adj.bridge.some((b) => b.key === key && b.step === "Not expected this term" && b.amount === -4000), "an adjustment is a not-expected-this-term step");
+  assert.strictEqual(adj.lines[0].valueIfBooked, 4000);
+  // other categories are untouched
+  const risk = run(t, [], [], [{ "Line Key": key, "Forecast Category": "At Risk" }]);
+  assert.strictEqual(risk.lines[0].forecastAmount, 4000);
+  // typing an amount together with Not Expected: Not Expected wins, the typed amount is the value kept
+  const both = run(t, [], [], [{ "Line Key": key, "Forecast Category": "Not Expected", "Not Expected Reason": "Lost", "Override Amount": "2500" }]);
+  assert.strictEqual(both.lines[0].forecastAmount, 0);
+  assert.strictEqual(both.lines[0].valueIfBooked, 4000);
+}
 console.log("all engine tests passed");
