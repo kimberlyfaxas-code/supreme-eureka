@@ -297,3 +297,11 @@ Dynamic dashboards (next step: formula-driven views over the `Forecast` tab).
 ## Accounts billed under the Kaplan Account Number (no merge row needed)
 
 Some accounts (for example "All Access") are now billed under the Kaplan Account Number (A######) instead of the old Student Org ID, while the Salesforce Full ID stays the same. When a Tableau or Adjustments line has no Full ID, rating or CSM, the build looks for the Salesforce row whose `Kaplan Account Number` equals the line's billing ID and fills the blank cells from it (Full ID, rating, CSM, owner, parent, ...). A number that appears on more than one Salesforce row is ignored. Cells that already have a value are never changed. This makes merges that exist only to attach the Salesforce record unnecessary; merges that really combine two accounts are unaffected.
+
+## Refresh time, measured
+
+First measured refresh (about 2,800 forecast lines, 17,000 OTC rows): total 160s, of which the forecast engine was 1.9s. The rest is Sheets reading and writing: reading the input tabs 25s, the Forecast and Forecast Detail tabs 48s (about 400,000 cells), the CSM tab 27s, the baseline and OTC review tabs 24s, the dashboard 20s, the model comparison 5.6s. Apps Script writes plain values at roughly 8,000 cells a second, so the cell count is the main cost.
+
+Changes made after that run: one warning-only protection per tab (with the yellow input columns left unprotected) instead of a separate protection for every calculated block; backgrounds and number formats applied in a few range-list calls; validation and note clean-up limited to the area the tab last used, and skipped on tabs that have neither; finer timing marks inside the slow writers (the last toast lists the seven slowest stages, the Run Log keeps them all). `WRITE_DETAIL_TAB: false` in `FY27Config.gs` skips the Forecast Detail tab (about 242,000 of the 406,000 cells on the Forecast tabs; nothing reads it, an old copy stays as it was). `RETENTION_MODELS: false` skips the model comparison.
+
+Whole-sheet protection means the header row also warns when edited, and the tab warns on any cell that is not yellow.

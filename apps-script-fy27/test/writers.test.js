@@ -32,14 +32,14 @@ function makeSheet(name) {
   sh.getRange = (r, c, nr, nc) => (sh.rangeCalls = (sh.rangeCalls || 0) + 1, typeof r === "string" ? rawGetRange.apply(null, a1(r)) : rawGetRange(r, c, nr, nc));
   sh.newChart = () => builder(); sh.insertChart = () => { sh.charts = (sh.charts || 0) + 1; }; sh.removeChart = () => {}; sh.getCharts = () => []; sh.getName = () => name; sh.getFilter = () => null; sh.getProtections = () => []; sh.setConditionalFormatRules = (r) => { sh.cfRules = r; }; sh.setFrozenColumns = (n) => { sh.frozenCols = n; };
   sh.hideColumns = (c) => { sh.hidden.push(c); }; sh.getDataRange = () => sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn());
-  sh.getMaxRows = () => 1000; sh.getMaxColumns = () => 26; sh.clear = () => sh; sh.clearFormats = () => sh; sh.setFrozenRows = () => sh; sh.autoResizeColumns = () => sh; sh.setColumnWidth = () => sh; sh.setColumnWidths = (c, n, w) => { sh.widthCalls = (sh.widthCalls || 0) + 1; return sh; }; sh.getRangeList = (l) => { sh.rangeLists = (sh.rangeLists || []).concat([l]); return chain; };
+  sh.getMaxRows = () => 1000; sh.getMaxColumns = () => 26; sh.clear = () => sh; sh.clearFormats = () => sh; sh.setFrozenRows = () => sh; sh.autoResizeColumns = () => sh; sh.setColumnWidth = () => sh; sh.setColumnWidths = (c, n, w) => { sh.widthCalls = (sh.widthCalls || 0) + 1; return sh; }; sh.protect = () => { const p = { setDescription() { return p; }, setWarningOnly() { return p; }, setUnprotectedRanges(r) { p.unprotected = r; return p; } }; sh.protections.push(p); return p; }; sh.getRangeList = (l) => { sh.rangeLists = (sh.rangeLists || []).concat([l]); return chain; };
   sh.getLastRow = () => 1; sh.getLastColumn = () => 1;
   return sh;
 }
 const sheets = {};
 const builder = () => new Proxy({}, { get: (_, k) => (k === "build" ? () => ({}) : () => builder()) });
 const Charts = { ChartType: { COLUMN: "COLUMN", LINE: "LINE" } };
-const SpreadsheetApp = { getActive: () => ss, newDataValidation: () => builder(), newConditionalFormatRule: () => builder(), ProtectionType: { RANGE: "RANGE" } };
+const SpreadsheetApp = { getActive: () => ss, newDataValidation: () => builder(), newConditionalFormatRule: () => builder(), ProtectionType: { RANGE: "RANGE", SHEET: "SHEET" } };
 const Session = { getActiveUser: () => ({ getEmail: () => "csm@example.com" }), getScriptTimeZone: () => "America/New_York" };
 const Utilities = { formatDate: () => "Nov 23 9:00 AM" };
 const ss = {
@@ -119,7 +119,9 @@ assert.ok(csm.filterCreated, "CSM tab has a filter");
 assert.ok(csm.formulas && /ROUNDUP\(MONTH\(/.test(csm.formulas[0][0]), "Forecast Quarter is a formula on the Forecast Month cell");
 assert.strictEqual(csm.frozenCols, 2);
 assert.ok(csm.cfRules && csm.cfRules.length === 9, "5 changed-cell rules + 4 category colour rules");
-assert.ok(csm.protections.length >= 1, "calculated columns protected (warning only)");
+assert.strictEqual(csm.protections.length, 1, "one warning-only protection over the tab (not one per calculated block)");
+assert.ok(csm.protections[0].unprotected && csm.protections[0].unprotected.length >= 5, "the yellow input columns are left unprotected");
+assert.ok((csm.rangeLists || []).length >= 3, "backgrounds and number formats go through range lists, one call per format");
 assert.ok(sheets[CFG.SHEETS.README].writes.length >= 1, "read me written");
 api.FY27_writeOverrideStatus_(sheets[CFG.SHEETS.OVERRIDES], {});
 api.FY27_writeManualStatus_(msheet, [{ row: 2, status: "Added" }]);

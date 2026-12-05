@@ -272,6 +272,9 @@ const FY27_CFG = {
   BOOKING_TYPES: ["New Logo", "Renewal", "Cross Sell"],
 
   // Summary page: predicted retention under each model, next to actual retention history. Re-runs the engine a few times (a bit slower).
+  // The "Forecast Detail" tab (one row per OTC cohort / baseline line, for tracing) is about 60% of the cells the Forecast tabs write and nothing reads it.
+  // Set false to skip it and save that part of the refresh; an old copy of the tab stays as it was.
+  WRITE_DETAIL_TAB: true,
   RETENTION_MODELS: true,
 
   // Credit rule: first N months after a cohort's first booking = New, afterwards = Renewal
@@ -3020,6 +3023,7 @@ function FY27_runOnce_() {
     const ss = SpreadsheetApp.getActive();
     const cfg = FY27_CFG;
     const T = FY27_timer_();
+    FY27_TIMER_ = T;
     ss.toast("Reading input tabs...", "FY27 Forecast", 5);
 
     const tabSheet = FY27_mustFind_(ss, cfg.SHEETS.TABLEAU, null, "Tableau");
@@ -3103,7 +3107,7 @@ function FY27_runOnce_() {
     T.mark("retention models");
 
     FY27_writeForecast_(ss, result.lines, cfg.SHEETS.FORECAST);
-    FY27_writeForecast_(ss, result.detail, cfg.SHEETS.DETAIL);
+    if (cfg.WRITE_DETAIL_TAB !== false) FY27_writeForecast_(ss, result.detail, cfg.SHEETS.DETAIL);
     T.mark("forecast tabs");
     FY27_writeReview_(ss, result, retention);
     if (retention && retention.byGroup) FY27_writeRetentionGroups_(ss, retention);
@@ -3128,9 +3132,10 @@ function FY27_runOnce_() {
 
     ss.toast(
       result.lines.length + " forecast rows (" + result.detail.length + " detail), " + result.review.length + " flags, total $" +
-      Math.round(result.stats.total).toLocaleString() + ". See '" + cfg.SHEETS.REVIEW + "'. Time: " + T.summary() + ".",
-      "FY27 Forecast", 20);
+      Math.round(result.stats.total).toLocaleString() + ". See '" + cfg.SHEETS.REVIEW + "'. Slowest: " + T.top(7) + ".",
+      "FY27 Forecast", 25);
   } finally {
+    FY27_TIMER_ = null;
     lock.releaseLock();
   }
 }
@@ -3163,6 +3168,34 @@ function FY27_resetFormats_(sh) {
   all.clearNote();
 }
 
+/**
+ * Empty a tab before it is rewritten. clear() already removes contents and formats; it leaves data-validation dropdowns and cell notes behind, so a tab that has them
+ * (hasRules) also gets those cleared, over the area it last used (they only ever sit on cells that had data), not the whole million-cell grid.
+ */
+function FY27_clearSheet_(sh, hasRules) {
+  let r = 0, c = 0;
+  if (hasRules) { r = sh.getLastRow(); c = sh.getLastColumn(); }
+  sh.clear();
+  if (hasRules && r > 0 && c > 0) { const used = sh.getRange(1, 1, r, c); used.clearDataValidations(); used.clearNote(); }
+}
+
+/**
+ * One warning-only protection over the whole tab with the yellow input cells left unprotected, instead of a separate protection around every calculated block
+ * (each protect() call and each removal is a slow round trip). unprotected = A1 ranges (rows 2..n of each input column).
+ */
+function FY27_protectCalc_(sh, unprotected) {
+  [SpreadsheetApp.ProtectionType.RANGE, SpreadsheetApp.ProtectionType.SHEET].forEach(function (t) {
+    sh.getProtections(t).forEach(function (p) { if (String(p.getDescription()).indexOf("FY27") === 0) p.remove(); });
+  });
+  const p = sh.protect();
+  p.setDescription("FY27 calculated columns");
+  p.setWarningOnly(true);
+  if (unprotected.length) p.setUnprotectedRanges(unprotected.map(function (a) { return sh.getRange(a); }));
+}
+
+let FY27_TIMER_ = null;                                                                  // set for the length of a refresh so the writers can add their own marks
+function FY27_mark_(label) { if (FY27_TIMER_) FY27_TIMER_.mark(label); }
+
 /** Stage timer: each mark() records the seconds since the previous mark. The summary goes in the final toast and the Run Log, so a slow refresh shows where the time went. */
 function FY27_timer_() {
   const t0 = Date.now();
@@ -3172,6 +3205,7 @@ function FY27_timer_() {
     mark: function (label) { const n = Date.now(); parts.push([label, Math.round((n - last) / 100) / 10]); last = n; },
     parts: function () { return parts.slice(); },
     total: function () { return Math.round((Date.now() - t0) / 100) / 10; },
+    top: function (n) { return parts.slice().sort(function (x, y) { return y[1] - x[1]; }).slice(0, n).map(function (p) { return p[0] + " " + p[1] + "s"; }).join(", ") + " (total " + Math.round((Date.now() - t0) / 100) / 10 + "s)"; },
     summary: function () { return parts.map(function (p) { return p[0] + " " + p[1] + "s"; }).join(", ") + " (total " + Math.round((Date.now() - t0) / 100) / 10 + "s)"; }
   };
 }
@@ -3213,6 +3247,20 @@ function FY27_setWidths_(sh, widths) {
   }
 }
 
+/** Number formats for whole columns (rows firstRow .. firstRow + nRows - 1): one call per distinct format. colFmts = [[column, format], ...] */
+function FY27_formatColumns_(sh, firstRow, nRows, colFmts) {
+  const by = {};
+  colFmts.forEach(function (cf) { (by[cf[1]] = by[cf[1]] || []).push(FY27_a1_(firstRow, cf[0]) + ":" + FY27_a1_(firstRow + nRows - 1, cf[0])); });
+  Object.keys(by).forEach(function (f) { sh.getRangeList(by[f]).setNumberFormat(f); });
+}
+
+/** Header cell (darker yellow) and body cells (light yellow) of the columns people type in, two calls in all. */
+function FY27_markInputColumns_(sh, cols, nRows) {
+  if (!cols.length) return;
+  sh.getRangeList(cols.map(function (c) { return FY27_a1_(1, c); })).setBackground("#FFD966");
+  sh.getRangeList(cols.map(function (c) { return FY27_a1_(2, c) + ":" + FY27_a1_(nRows + 1, c); })).setBackground("#FFF2CC");
+}
+
 /** Bold + background on whole rows of one width, in a single call. rowsList = [row, ...] */
 function FY27_styleRows_(sh, rowsList, width, background) {
   if (!rowsList.length) return;
@@ -3229,7 +3277,8 @@ function FY27_monthToDate_(key) {
 
 function FY27_writeForecast_(ss, lines, name) {
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
+  FY27_mark_(name + ": clear");
   const cols = FY27_FORECAST_COLUMNS.filter(function (c) {
     return FY27_CFG.TAG_CREDIT || (c[1] !== "credit" && c[1] !== "creditBasis");
   });
@@ -3243,7 +3292,9 @@ function FY27_writeForecast_(ss, lines, name) {
       return v === undefined || v === null ? "" : v;
     }));
   });
+  FY27_mark_(name + ": build rows");
   sh.getRange(1, 1, out.length, headers.length).setValues(out);
+  FY27_mark_(name + ": write values");
   // formats: every column gets an explicit format (a stale one from an older layout can never show through), one call per format
   sh.setFrozenRows(1);
   sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E7EDF6");
@@ -3256,13 +3307,14 @@ function FY27_writeForecast_(ss, lines, name) {
     Object.keys(byFmt).forEach(function (f) { sh.getRangeList(byFmt[f]).setNumberFormat(f); });
   }
   // fixed widths (autoResizeColumns reads every cell of the column, which is slow on thousands of rows)
+  FY27_mark_(name + ": formats");
   FY27_setWidths_(sh, cols.map(function (c) { return c[2] === "month" ? 80 : c[2] === "money" ? 105 : c[2] === "pct" ? 70 : c[1] === "flags" ? 320 : /name|Name|cohort|Cohort|segment/.test(c[1]) ? 190 : 120; }));
 }
 
 function FY27_writeReview_(ss, result, retention) {
   const name = FY27_CFG.SHEETS.REVIEW;
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
   const s = result.stats;
   const width = 7;
   const rows = [];
@@ -3558,7 +3610,7 @@ function FY27_refreshBaseline() {
 function FY27_writeBaselineRefresh_(ss, plan) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.BASELINE_REFRESH) || ss.insertSheet(cfg.SHEETS.BASELINE_REFRESH);
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
   const rows = [], fmt = [], boldRows = [];
   const add = function (r) { while (r.length < 8) r.push(""); rows.push(r); return rows.length; };
   add(["Baseline refresh preview (" + plan.year + " bookings from the crosstab). Nothing is changed until you answer Yes. Only months from " + (plan.from || "the latest month on the tab") + " onward are refreshed; earlier months are left as they are" + (plan.olderDiff ? " (" + plan.olderDiff + " earlier rows differ from the crosstab)" : "") + "."]);
@@ -3679,7 +3731,7 @@ function FY27_writeOtcReview_(ss, result) {
   const sh = ss.getSheetByName(cfg.SHEETS.OTC_REVIEW) || ss.insertSheet(cfg.SHEETS.OTC_REVIEW);
   const existingFilter = sh.getFilter();
   if (existingFilter) existingFilter.remove();
-  sh.clear(); FY27_resetFormats_(sh);
+  FY27_clearSheet_(sh, true);
   const headers = FY27_OTC_COLUMNS;
   const colOf = function (h) { return headers.indexOf(h) + 1; };
   const data = (result.otcRows || []).slice().sort(function (a, b) {
@@ -3689,14 +3741,14 @@ function FY27_writeOtcReview_(ss, result) {
   data.forEach(function (o) {
     out.push([o.account, o.group, o.productName, o.cohortName, o.cohortCode, FY27_monthToDate_(o.month), o.status, o.students, o.price, o.total, o.tag, o.comment, "", o.usage, o.notInTableau, o.fullId, o.orderId, o.key]);
   });
+  FY27_mark_("OTC Review: clear + build");
   sh.getRange(1, 1, out.length, headers.length).setValues(out);
+  FY27_mark_("OTC Review: write values");
   sh.setFrozenRows(1); sh.setFrozenColumns(1);
   const n = Math.max(data.length, 1);
   sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
-  ["OTC Tag", "Comment"].forEach(function (h) { sh.getRange(1, colOf(h)).setBackground("#FFD966"); sh.getRange(2, colOf(h), n, 1).setBackground("#FFF2CC"); });
-  sh.getRange(2, colOf("Start Month"), n, 1).setNumberFormat("mmm-yy");
-  sh.getRange(2, colOf("Price Per Student"), n, 1).setNumberFormat("$#,##0");
-  sh.getRange(2, colOf("Total $"), n, 1).setNumberFormat("$#,##0");
+  FY27_markInputColumns_(sh, [colOf("OTC Tag"), colOf("Comment")], n);
+  FY27_formatColumns_(sh, 2, n, [[colOf("Start Month"), "mmm-yy"], [colOf("Price Per Student"), "$#,##0"], [colOf("Total $"), "$#,##0"]]);
   const widths = { "Account": 240, "Product Group": 110, "Product": 190, "Cohort": 190, "Cohort Code": 110, "Start Month": 75, "OTC Status": 90, "Est. Students": 70, "Price Per Student": 80, "Total $": 85,
     "OTC Tag": 230, "Comment": 220, "Saved?": 110, "How it is used": 340, "Flag": 110, "Full ID": 140, "Order ID": 100, "OTC Key": 60 };
   FY27_setWidths_(sh, headers.map(function (h) { return widths[h] || 100; }));
@@ -3706,9 +3758,8 @@ function FY27_writeOtcReview_(ss, result) {
   sh.setConditionalFormatRules([SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied("=LEFT($" + useCol + "2,8)=\"Excluded\"")
     .setFontColor("#999999").setBackground("#EEEEEE").setRanges([sh.getRange(2, 1, n, headers.length)]).build()]);
   sh.getRange(1, 1, out.length, headers.length).createFilter();
-  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { if (String(p.getDescription()).indexOf("FY27") === 0) p.remove(); });
-  const warn = function (c1, c2) { if (c2 < c1) return; const p = sh.getRange(2, c1, n, c2 - c1 + 1).protect(); p.setDescription("FY27 calculated columns"); p.setWarningOnly(true); };
-  warn(1, colOf("OTC Tag") - 1); warn(colOf("Comment") + 1, headers.length);
+  FY27_mark_("OTC Review: formats, rules, filter");
+  FY27_protectCalc_(sh, [FY27_a1_(2, colOf("OTC Tag")) + ":" + FY27_a1_(n + 1, colOf("OTC Tag")), FY27_a1_(2, colOf("Comment")) + ":" + FY27_a1_(n + 1, colOf("Comment"))]);
   sh.hideColumns(colOf("OTC Key"));
   sh.getRange(1, colOf("OTC Tag")).setNote("YELLOW = you can type here. An 'exclude' tag removes the row from the forecast, the matching and the booking history at the next refresh. The row stays on this tab with its tag and comment. 'Checked - correct' is a note only. Clear the cell to undo.");
   sh.getRange(1, colOf("How it is used")).setNote("What the forecast did with this row: matched to a baseline line, its own line (and what category), left out (and why), or excluded by tag.");
@@ -3781,7 +3832,7 @@ function FY27_writeBaselineReview_(ss, result) {
   const sh = ss.getSheetByName(cfg.SHEETS.BASELINE_REVIEW) || ss.insertSheet(cfg.SHEETS.BASELINE_REVIEW);
   const existingFilter = sh.getFilter();
   if (existingFilter) existingFilter.remove();
-  sh.clear(); FY27_resetFormats_(sh);
+  FY27_clearSheet_(sh, true);
   const headers = FY27_BASELINE_COLUMNS;
   const rows = FY27_baselineReviewRows_(result.baselineRows || []);
   const colOf = function (h) { return headers.indexOf(h) + 1; };
@@ -3791,16 +3842,14 @@ function FY27_writeBaselineReview_(ss, result) {
     const c = colOf("Baseline Month"); x[c - 1] = x[c - 1] ? FY27_monthToDate_(FY27_monthKey_(x[c - 1])) : "";
     out.push(x);
   });
+  FY27_mark_("Baseline Review: clear + build");
   sh.getRange(1, 1, out.length, headers.length).setValues(out);
+  FY27_mark_("Baseline Review: write values");
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
   const n = Math.max(rows.length, 1);
   sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
-  ["Baseline Tag", "Comment"].forEach(function (h) {
-    sh.getRange(1, colOf(h)).setBackground("#FFD966");
-    sh.getRange(2, colOf(h), n, 1).setBackground("#FFF2CC");
-  });
-  sh.getRange(2, colOf("Baseline Month"), n, 1).setNumberFormat("mmm-yy");
-  sh.getRange(2, colOf("Baseline $"), n, 1).setNumberFormat("$#,##0");
+  FY27_markInputColumns_(sh, [colOf("Baseline Tag"), colOf("Comment")], n);
+  FY27_formatColumns_(sh, 2, n, [[colOf("Baseline Month"), "mmm-yy"], [colOf("Baseline $"), "$#,##0"]]);
   const widths = { "CSM": 110, "Account Name": 230, "Product Group": 110, "Product Name": 190, "Baseline Month": 75, "Baseline $": 85, "Baseline Tag": 250, "Comment": 220, "Saved?": 110,
     "State": 170, "Looks like": 330, "Rating": 60, "Billing ID": 140, "Full ID": 140, "Booking ID": 120, "Source Tab": 80, "Baseline Key": 60 };
   FY27_setWidths_(sh, headers.map(function (h) { return widths[h] || 100; }));
@@ -3816,9 +3865,8 @@ function FY27_writeBaselineReview_(ss, result) {
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied("=AND($" + lookCol + "2<>\"\",$" + lookCol + "2<>\"Adjustment\",$" + lookCol + "2<>\"Negative adjustment\")")
       .setBackground("#FCE5CD").setBold(true).setRanges([sh.getRange(2, colOf("Looks like"), n, 1)]).build()]);
   sh.getRange(1, 1, out.length, headers.length).createFilter();
-  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { if (String(p.getDescription()).indexOf("FY27") === 0) p.remove(); });
-  const warn = function (c1, c2) { if (c2 < c1) return; const p = sh.getRange(2, c1, n, c2 - c1 + 1).protect(); p.setDescription("FY27 calculated columns"); p.setWarningOnly(true); };
-  warn(1, colOf("Baseline Tag") - 1); warn(colOf("Comment") + 1, headers.length);
+  FY27_mark_("Baseline Review: formats, rules, filter");
+  FY27_protectCalc_(sh, [FY27_a1_(2, colOf("Baseline Tag")) + ":" + FY27_a1_(n + 1, colOf("Baseline Tag")), FY27_a1_(2, colOf("Comment")) + ":" + FY27_a1_(n + 1, colOf("Comment"))]);
   sh.hideColumns(colOf("Baseline Key"));
   sh.getRange(1, colOf("Baseline Tag")).setNote("YELLOW = you can type here. Data error / Duplicate: the row is removed from the baseline (and from retention). One-time fee: stays in the baseline but is never forecast. Checked: a note only. Saved as you type; applied at the next refresh.");
   sh.getRange(1, colOf("Looks like")).setNote("Why this row might be a data error: a possible duplicate, an unusually large booking for the account / product, or far above the OTC estimate. Orange = worth a look; filter this column to review them first.");
@@ -3836,18 +3884,20 @@ const FY27_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug
 function FY27_writeBridgeData_(ss, result, rawHistory) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.BRIDGE_DATA) || ss.insertSheet(cfg.SHEETS.BRIDGE_DATA);
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
   const out = [FY27_BD_HEADER];
   (result.bridge || []).forEach(function (x) {
     out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source, x.acctLost || "No"]);
   });
+  FY27_mark_("Bridge Data: clear + build");
   sh.getRange(1, 1, out.length, FY27_BD_HEADER.length).setValues(out);
+  FY27_mark_("Bridge Data: write values");
   sh.getRange(1, 1, 1, FY27_BD_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
   sh.setFrozenRows(1);
   sh.getRange(2, 1, Math.max(out.length - 1, 1), 1).setNumberFormat("mmm-yy");
   sh.getRange(2, 4, Math.max(out.length - 1, 1), 1).setNumberFormat("$#,##0");
   const hs = ss.getSheetByName(cfg.SHEETS.DASH_HISTORY) || ss.insertSheet(cfg.SHEETS.DASH_HISTORY);
-  hs.clear(); FY27_resetFormats_(hs);
+  hs.clear();
   const hist = [["Month", "Product Group", "Actual bookings $"]];
   FY27_historyByMonth_(rawHistory).forEach(function (h) { hist.push([FY27_monthToDate_(h.month), h.group, h.amount]); });
   hs.getRange(1, 1, hist.length, 3).setValues(hist);
@@ -3871,7 +3921,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const keep = {};
   try { keep.period = sh.getRange("B3").getValue(); keep.group = sh.getRange("E3").getValue(); keep.csm = sh.getRange("H3").getValue(); keep.step = sh.getRange("H29").getValue(); } catch (e) { /* first build */ }
   sh.getCharts().forEach(function (c) { sh.removeChart(c); });
-  sh.clear(); FY27_resetFormats_(sh);
+  FY27_clearSheet_(sh, true);
   const BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!", HS = "'" + cfg.SHEETS.DASH_HISTORY + "'!";
   const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
   for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
@@ -4074,7 +4124,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 function FY27_writeRetentionGroups_(ss, retention) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.RETENTION_GROUP) || ss.insertSheet(cfg.SHEETS.RETENTION_GROUP);
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
   const rows = [], fmt = [], heads = [];
   const add = function (r) { rows.push(r); return rows.length; };
   const groups = Object.keys(retention.byGroup);
@@ -4211,7 +4261,7 @@ function FY27_writePriorLossCheck_(ss, lossRows, lines) {
   const t = res.totals;
   const existingFilter = sh.getFilter && sh.getFilter();
   if (existingFilter) existingFilter.remove();
-  sh.clear(); FY27_resetFormats_(sh);
+  sh.clear();
   const money = function (n) { return "$" + Math.round(n).toLocaleString("en-US"); };
   const width = HEADERS.length;
   const pad = function (r) { while (r.length < width) r.push(""); return r; };
@@ -4295,8 +4345,7 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   const sh = ss.getSheetByName(cfg.SHEETS.CSM) || ss.insertSheet(cfg.SHEETS.CSM);
   const existingFilter = sh.getFilter();
   if (existingFilter) existingFilter.remove();
-  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { if (String(p.getDescription()).indexOf("FY27") === 0) p.remove(); });
-  sh.clear(); FY27_resetFormats_(sh);
+  FY27_clearSheet_(sh, true);
   const headers = FY27_csmHeaders_();
   const rows = FY27_csmRows_(lines, overrideRows, status);
   const colOf = function (h) { return headers.indexOf(h) + 1; };
@@ -4309,7 +4358,9 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
     monthCols.forEach(function (c) { x[c - 1] = x[c - 1] ? FY27_monthToDate_(FY27_monthKey_(x[c - 1])) : ""; });
     out.push(x);
   });
+  FY27_mark_("CSM tab: clear + build");
   sh.getRange(1, 1, out.length, headers.length).setValues(out);
+  FY27_mark_("CSM tab: write values");
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
   const n = Math.max(rows.length, 1);
   // Forecast Quarter follows the Forecast Month cell, so it moves when a CSM types a different month (and works in a copy of the tab without the script)
@@ -4321,12 +4372,9 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   }
   // header: calculated = blue-grey, editable = yellow. Body: editable cells are the same light yellow everywhere.
   sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
-  editable.forEach(function (h) {
-    sh.getRange(1, colOf(h)).setBackground("#FFD966");
-    sh.getRange(2, colOf(h), n, 1).setBackground("#FFF2CC");
-  });
-  [["Baseline Month", "mmm-yy"], ["Forecast Month", "mmm-yy"], ["Calc: Month", "mmm-yy"], ["Baseline $", "$#,##0"], ["Forecast $", "$#,##0"], ["Weighted $", "$#,##0"],
-   ["Calc: Amount", "$#,##0"], ["Price Per Student", "$#,##0"], ["Weight", "0%"]].forEach(function (p) { sh.getRange(2, colOf(p[0]), n, 1).setNumberFormat(p[1]); });
+  FY27_markInputColumns_(sh, editable.map(colOf), n);
+  FY27_formatColumns_(sh, 2, n, [["Baseline Month", "mmm-yy"], ["Forecast Month", "mmm-yy"], ["Calc: Month", "mmm-yy"], ["Baseline $", "$#,##0"], ["Forecast $", "$#,##0"], ["Weighted $", "$#,##0"],
+    ["Calc: Amount", "$#,##0"], ["Price Per Student", "$#,##0"], ["Weight", "0%"]].map(function (p) { return [colOf(p[0]), p[1]]; }));
   // widths sized so everything a CSM reads or edits fits a laptop screen at 100%
   const widths = { "CSM": 90, "Account Name": 190, "Product Group": 105, "Product Name": 150, "Baseline Month": 66, "Baseline $": 72, "Forecast Month": 70, "Forecast Quarter": 66, "Forecast $": 78,
     "Weighted $": 75, "Forecast Category": 108, "Not Expected Reason": 112, "Roster Stage": 98, "Comment": 170, "Saved?": 110, "Why (flags)": 340, "Line Key": 60,
@@ -4352,11 +4400,8 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   // filter on the header row so a CSM can pick their own name
   sh.getRange(1, 1, out.length, headers.length).createFilter();
   // everything that is not editable warns before it is changed
-  const warn = function (c1, c2) { if (c2 < c1) return; const p = sh.getRange(2, c1, n, c2 - c1 + 1).protect(); p.setDescription("FY27 calculated columns"); p.setWarningOnly(true); };
-  const editCols = editable.map(colOf).sort(function (a, b) { return a - b; });
-  let start = 1;
-  editCols.forEach(function (c) { warn(start, c - 1); start = c + 1; });
-  warn(start, headers.length);
+  FY27_mark_("CSM tab: formats, dropdowns, rules, filter");
+  FY27_protectCalc_(sh, editable.map(function (h) { return FY27_a1_(2, colOf(h)) + ":" + FY27_a1_(n + 1, colOf(h)); }));
   sh.hideColumns(colOf("Line Key")); [colOf("Calc: Month"), colOf("Calc: Amount"), colOf("Calc: Category"), colOf("Calc: Reason"), colOf("Calc: Stage")].forEach(function (c) { sh.hideColumns(c); });
   sh.getRange(2, colOf("Why (flags)"), n, 1).setWrap(true);
   // short notes on the headers
