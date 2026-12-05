@@ -288,3 +288,8 @@ check, not an accuracy score.
 
 ## Not built yet
 Dynamic dashboards (next step: formula-driven views over the `Forecast` tab).
+
+## Blank account names and blank CSMs
+
+- **Account Name blank on a Tableau row**: the export sometimes leaves the column empty while "Account Name with Billing ID" still holds "Name (ID)". The build now takes the name from that row's own label (never from Salesforce by org ID, since sub-accounts share org IDs). A name that is present is never changed.
+- **No CSM**: when Salesforce has no Client Success Manager for the account (or the account has no Full ID, for example one waiting on an Account Merges row), the CSM tab shows "(no CSM)" instead of a blank, so the lines can be filtered, and lists them after the named CSMs. The fix for those is in Salesforce, or an Account Merges row when the account was re-IDed.

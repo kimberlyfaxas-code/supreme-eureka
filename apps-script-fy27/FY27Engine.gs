@@ -612,7 +612,6 @@ const FY27_SF_FIELDS = ["FULL ID", "Rating", "Client Category", "Client Sub-Cate
 function FY27_fillFromSalesforce_(input) {
   const sf = input.salesforce || [];
   const out = { input: input, filled: 0, rows: 0 };
-  if (!sf.length) return out;
   const byOrg = {}, byFull = {};
   sf.forEach(function (r) {
     const o = FY27_id15_(r["Student Org Id"] || r["Student Org ID"] || r["Billing ID"]), f = FY27_id15_(r["FULL ID"]);
@@ -628,6 +627,12 @@ function FY27_fillFromSalesforce_(input) {
     return (rows || []).map(function (r0) {
       let r = r0;
       idCols.forEach(function (c) { if (FY27_str_(r[c]) === "" && idFromLabel(r)) { if (r === r0) r = Object.assign({}, r0); r[c] = idFromLabel(r0); out.filled++; } });
+      // the export sometimes leaves "Account Name" blank on rows that still carry "Name (billing ID)": take the name from the row's own label
+      // (never from Salesforce by org ID: sub-accounts share org IDs, so that could attach another account's name)
+      if (FY27_str_(r["Account Name"]) === "") {
+        const nm = FY27_str_(r["Account Name with Billing ID"] || r["Account Name with Student Org"]).replace(/\s*\([^()]*\)\s*$/, "").trim();
+        if (nm) { if (r === r0) r = Object.assign({}, r0); r["Account Name"] = nm; }
+      }
       let hit = null;
       for (let i = 0; i < idCols.length && !hit; i++) { const k = FY27_id15_(r[idCols[i]]); if (k) hit = byOrg[k] || byFull[k] || null; }
       if (!hit) { const k = FY27_id15_(r["FULL ID"]); if (k) hit = byFull[k] || null; }
@@ -2440,7 +2445,7 @@ function FY27_csmRows_(lines, overrideRows, status) {
   const ovByKey = {};
   (overrideRows || []).forEach(function (r) { const k = FY27_str_(r["Line Key"]); if (k) ovByKey[k] = r; });
   const sorted = lines.slice().sort(function (a, b) {
-    return (a.csm < b.csm ? -1 : a.csm > b.csm ? 1 : 0) || (a.accountName < b.accountName ? -1 : a.accountName > b.accountName ? 1 : 0) ||
+    return ((a.csm ? 0 : 1) - (b.csm ? 0 : 1)) || (a.csm < b.csm ? -1 : a.csm > b.csm ? 1 : 0) || (a.accountName < b.accountName ? -1 : a.accountName > b.accountName ? 1 : 0) ||
       (a.forecastMonth < b.forecastMonth ? -1 : a.forecastMonth > b.forecastMonth ? 1 : 0);
   });
   const val = function (v) { return v === undefined || v === null ? "" : v; };
@@ -2451,7 +2456,8 @@ function FY27_csmRows_(lines, overrideRows, status) {
     const isNE = c.category === "Not Expected";
     const calcReason = isNE ? c.reason : "";
     const calcStage = isNE ? (c.stage && c.stage !== "Not started" && c.stage !== "Not needed" ? c.stage : "") : c.stage;
-    const row = FY27_CSM_COLUMNS.map(function (col) { return val(L[col[1]]); });
+    // an account Salesforce has no CSM for would otherwise show a blank CSM and never appear under anyone's filter: label it, and it sorts after the named CSMs
+    const row = FY27_CSM_COLUMNS.map(function (col) { return col[1] === "csm" && !L.csm ? "(no CSM)" : val(L[col[1]]); });
     const saved = status && status[L.key] ? (status[L.key] === "Applied" ? "Applied" : "Not applied") : "";
     return row.concat([FY27_str_(o["Comment"]), saved, (L.flags || []).join(" | "), L.key, c.month, c.amount, c.category, calcReason, calcStage],
       FY27_CSM_DETAIL.map(function (col) { return val(L[col[1]]); }));

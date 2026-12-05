@@ -1721,4 +1721,21 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.deepStrictEqual(E.FY27_retentionModels_(input, CFG, res, shared), E.FY27_retentionModels_(input, CFG, res), "overall table: same numbers with shared runs");
   assert.deepStrictEqual(E.FY27_retentionByGroup_(input, CFG, res, null, "2026-10", null, shared), E.FY27_retentionByGroup_(input, CFG, res, null, "2026-10", null), "by-group tab: same numbers with shared runs");
 })();
+// 91. A blank "Account Name" on a Tableau row is taken from the row's own "Account Name with Billing ID" label (never from Salesforce by org ID)
+{
+  const r = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": "0014u000025NAME0001", "Billing ID": "0013b00001zZygRAAS", "Account Name": "", "Account Name with Billing ID": "Jersey College - Largo (RN) (0013b00001zZygRAAS)", "Baseline Amount - Tableau": "3000" }),
+      tab({ "FULL ID": "0014u000025NAME0002", "Billing ID": "0013b00001zZyhAAAS", "Account Name": "Kept Name", "Account Name with Billing ID": "Other Label (0013b00001zZyhAAAS)", "Baseline Amount - Tableau": "2000" })],
+    otc: [], salesforce: [{ "FULL ID": "0014u000025NAME0001", "Student Org Id": "0013b00001zZygRAAS", "Account Name": "A Different Sub-Account", "Client Success Manager": "Pat" }], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  const names = r.lines.map((l) => l.accountName).sort();
+  assert.deepStrictEqual(names, ["Jersey College - Largo (RN)", "Kept Name"], "blank name filled from the row's own label; a given name is never changed: " + names.join(" | "));
+}
+// 92. A line with no CSM shows "(no CSM)" on the CSM tab and sorts after the named CSMs
+{
+  const r = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": "", "Billing ID": "001NOCSM0001", "Account Name": "Orphan U", "Client Success Manager": "", "Baseline Amount - Tableau": "900" }),
+      tab({ "FULL ID": "0014u000025CSMA0001", "Billing ID": "001HASCSM001", "Account Name": "Has CSM", "Client Success Manager": "Zed Last", "Baseline Amount - Tableau": "800" })],
+    otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  const col = E.FY27_csmHeaders_().indexOf("CSM");
+  const rows = E.FY27_csmRows_(r.lines, [], {});
+  assert.deepStrictEqual(rows.map((x) => x[col]), ["Zed Last", "(no CSM)"], "named CSMs first, the unassigned label last");
+}
 console.log("all engine tests passed");
