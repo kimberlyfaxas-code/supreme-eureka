@@ -79,6 +79,13 @@ const FY27_CFG = {
   // Products whose roster has to be chased every term (sold per learner per academic term, e.g. NCLEX Prep Select). Matched as a fragment of the product name,
   // ignoring case. These are always booking type "Roster Chasing" (stage starts at "Not started"), never an automatic "Rebooking", even when the cohort has a code.
   ROSTER_CHASING_PRODUCTS: ["prep select"],
+  // One display name for the same product. The bare OTC / Tableau name is renamed by program family (RN or PN), because "Curriculum Plus" alone can be either.
+  // Only the name shown changes: cohorts are matched on account + product group + program, and line keys (CSM changes, tags) do not contain the name.
+  // To add one: { group: "NURS", family: "RN", from: ["Prep Select"], to: "NCLEX RN Prep Select" }.
+  PRODUCT_RENAMES: [
+    { group: "NURS", family: "RN", from: ["Curriculum Plus"], to: "NCLEX RN - Curriculum Plus" },
+    { group: "NURS", family: "PN", from: ["Curriculum Plus"], to: "PN Curriculum Plus" }
+  ],
   DORMANT_PROGRAM_ACTION: "zero",
   DORMANT_PROGRAM_WEIGHT: 0.25,   // placeholder, not yet calibrated: the backtest compares baseline lines, not OTC-only cohorts
 
@@ -484,6 +491,24 @@ function FY27_otcFamily_(group, productName, program, cohortName) {
   if (f === "Other") f = FY27_family_(group, productName);
   if (f === "Other") f = FY27_family_(group, cohortName);
   return f;
+}
+/**
+ * One display name for the same product: "Curriculum Plus" (OTC and some Tableau rows) and "NCLEX RN - Curriculum Plus" are the same product, so they should read the same.
+ * cfg.PRODUCT_RENAMES = [{ from: [names], family: "RN", to: "..." }]; the family is needed because a bare name can be RN or PN. Only the name shown changes:
+ * matching still uses account + group + family, and line keys do not contain the name.
+ */
+function FY27_canonProduct_(cfg, group, name, family) {
+  const n = FY27_str_(name);
+  if (!n || !family || family === "Other") return n;
+  const rules = (cfg && cfg.PRODUCT_RENAMES) || [];
+  const lc = n.toLowerCase();
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (r.family && r.family !== family) continue;
+    if (r.group && FY27_str_(group).toUpperCase().indexOf(String(r.group).toUpperCase()) < 0) continue;
+    if ((r.from || []).some(function (f) { return String(f).toLowerCase() === lc; })) return r.to;
+  }
+  return n;
 }
 function FY27_familiesCompatible_(a, b) {
   return a === b || a === "Other" || b === "Other";
@@ -1393,7 +1418,7 @@ function FY27_buildForecast(input, cfg) {
       accountNameWithOrg: "", studentOrgId: "", accountName: "", salesRep: "", customerType: "",
       fullId: "", rating: "", clientCategory: "", clientSubCategory: "", billingState: "",
       accountOwner: "", csm: "", parentAccount: "", billingCountry: "", parentAccountId: "",
-      accountRecordType: "", productGroup: "", productName: "", forecastSource: "",
+      accountRecordType: "", productGroup: "", productName: "", rawProductName: "", forecastSource: "",
       priorBookingType: "", nextBookingType: "", adjustment: "", baselineMonth: "", bookingId: "", adjVariance: "",
       contractId: "", contractStart: "", contractEnd: "", forecastMonth: "", forecastQuarter: "",
       baselineAmount: 0, valueIfBooked: 0, forecastAmount: 0, earlyAmount: 0, baseRow: "", otcRow: "", slotMonth: "", baselineParts: null,
@@ -1530,7 +1555,8 @@ function FY27_buildForecast(input, cfg) {
       matches.forEach(function (o, i) {
         const L = makeLine(attrs);
         L.productGroup = b.group;
-        L.productName = o.productName || b.productName;
+        L.rawProductName = o.productName || b.productName;
+        L.productName = FY27_canonProduct_(cfg, b.group, L.rawProductName, o.family);
         L.forecastSource = cfg.SOURCES.TABLEAU;
         L.contractId = o.contractId;
         L.contractStart = o.contractStart;
@@ -1591,7 +1617,7 @@ function FY27_buildForecast(input, cfg) {
       });
       extras.forEach(function (o) {
         const X = makeLine(attrs);
-        X.productGroup = b.group; X.productName = o.productName || b.productName;
+        X.productGroup = b.group; X.rawProductName = o.productName || b.productName; X.productName = FY27_canonProduct_(cfg, b.group, X.rawProductName, o.family);
         X.forecastSource = cfg.SOURCES.OTC;
         X.contractId = o.contractId; X.contractStart = o.contractStart; X.contractEnd = o.contractEnd;
         X.forecastMonth = o.month;
@@ -1630,7 +1656,15 @@ function FY27_buildForecast(input, cfg) {
     if (!b.fcMonth || FY27_yearOf_(b.fcMonth) !== year) return;
     const L = makeLine(attrs);
     L.productGroup = b.group;
-    L.productName = b.productName;
+    L.rawProductName = b.productName;
+    let nameFamily = b.family;
+    if (nameFamily === "Other") {   // a bare name ("Curriculum Plus"): the account's OTC cohorts in this group say RN or PN, when they all agree
+      const fams = {};
+      (otcByAcct[b.fullId] || []).forEach(function (o) { if (o.group === b.group && o.family !== "Other") fams[o.family] = true; });
+      const ks = Object.keys(fams);
+      if (ks.length === 1) nameFamily = ks[0];
+    }
+    L.productName = FY27_canonProduct_(cfg, b.group, b.productName, nameFamily);
     L.forecastSource = cfg.SOURCES.TABLEAU;
     L.forecastMonth = b.fcMonth;
     L.baselineAmount = b.baseAmt;
@@ -1727,7 +1761,7 @@ function FY27_buildForecast(input, cfg) {
       billingCountry: FY27_str_(sf["Billing Country"]),
       parentAccountId: FY27_str_(sf["Parent Account ID"]),
       accountRecordType: FY27_str_(sf["Account Record Type"]),
-      productGroup: o.group, productName: o.productName,
+      productGroup: o.group, productName: FY27_canonProduct_(cfg, o.group, o.productName, o.family), rawProductName: o.productName,
       forecastSource: cfg.SOURCES.OTC,
       contractId: o.contractId, contractStart: o.contractStart, contractEnd: o.contractEnd,
       forecastMonth: o.month, estStudents: o.estStudents, price: o.price, bookingId: o.bookingId,
@@ -2125,7 +2159,7 @@ function FY27_buildForecast(input, cfg) {
   // numbered by things that do not move when a refresh or a rule changes an amount (product, baseline month, cohort, booking id); amount is the last tie-break only
   const cmp = function (x, y) { return x < y ? -1 : x > y ? 1 : 0; };
   grouped.slice().sort(function (a, b) {
-    return cmp(a.productName, b.productName) || cmp(a.baselineMonth, b.baselineMonth) || cmp(a.cohortNames, b.cohortNames) || cmp(a.cohortCodes, b.cohortCodes) ||
+    return cmp(a.rawProductName || a.productName, b.rawProductName || b.productName) || cmp(a.baselineMonth, b.baselineMonth) || cmp(a.cohortNames, b.cohortNames) || cmp(a.cohortCodes, b.cohortCodes) ||
       cmp(a.bookingType, b.bookingType) || cmp(a.bookingId, b.bookingId) || cmp(b.forecastAmount, a.forecastAmount);
   }).forEach(function (L) {
     const base = [FY27_id15_(L.fullId), L.studentOrgId, L.productGroup, L.forecastMonth, L.status, L.isManual ? "M" + L.manualRow : ""].join("|");
@@ -2455,6 +2489,7 @@ function FY27_mergeLines_(parts, makeLine) {
   const join = function (f) { return FY27_uniqJoin_(parts.map(function (p) { return p[f]; })); };
   const sum = function (f) { return FY27_round2_(parts.reduce(function (t, p) { return t + (Number(p[f]) || 0); }, 0)); };
   L.productName = join("productName");
+  L.rawProductName = join("rawProductName");
   L.forecastSource = join("forecastSource");
   L.bookingId = join("bookingId");
   L.contractId = join("contractId");
@@ -2844,7 +2879,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
 

@@ -1678,4 +1678,29 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(r2.totals.check, 1); assert.strictEqual(r2.totals.reviewedWeighted, 34104);
   assert.strictEqual(E.FY27_priorLossCheck_([], lines, {}).rows.length, 0, "empty list is fine");
 }
+
+// 89. Same product, one name: bare "Curriculum Plus" is renamed by program family, names only (matching and keys do not change)
+{
+  const ID = "0014u000025CPLUS001";
+  const mk = (cfgx, prog) => E.FY27_buildForecast({ tableau: [tab({ "FULL ID": ID, "Account Name": "Quins", "Product Name": "Curriculum Plus", "Baseline Amount - Tableau": "20100", "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027" })],
+    otc: [otc({ "Full ID": ID, "Product Name": "Curriculum Plus", "program": prog, "Cohort Code (if present, then this is a rebooking)": "RC9", "order_estimated_start_date": "2027-02-01", "Estimated or Actual Order Total": "20100" })],
+    salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, cfgx);
+  const off = Object.assign({}, CFG, { PRODUCT_RENAMES: [] });
+  const rn = mk(CFG, "NCLEX RN"), rnOff = mk(off, "NCLEX RN"), pn = mk(CFG, "NCLEX PN");
+  assert.strictEqual(rn.lines[0].productName, "NCLEX RN - Curriculum Plus");
+  assert.strictEqual(pn.lines[0].productName, "PN Curriculum Plus", "the program decides RN or PN");
+  assert.strictEqual(rnOff.lines[0].productName, "Curriculum Plus", "with no rename rules the name is as before");
+  assert.strictEqual(rn.lines[0].key, rnOff.lines[0].key, "line keys do not change, so saved CSM changes still match");
+  assert.strictEqual(rn.lines[0].forecastAmount, rnOff.lines[0].forecastAmount);
+  // a baseline-only bare name takes its family from the account's OTC cohorts in the group; with no OTC data it is left alone
+  const bo = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": ID, "Account Name": "Quins", "Product Name": "Curriculum Plus", "Baseline Amount - Tableau": "5000", "Baseline Booking Month - Tableau": "9/1/2026", "Forecast Month - Tableau": "9/1/2027" })],
+    otc: [otc({ "Full ID": ID, "Product Name": "Curriculum Plus", "program": "NCLEX RN", "order_estimated_start_date": "2027-02-01" })], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  const sep = bo.lines.find((l) => l.forecastMonth === "2027-09");
+  assert.ok(sep && sep.forecastSource === "Tableau", "the September baseline-only line exists");
+  assert.strictEqual(sep.productName, "NCLEX RN - Curriculum Plus", "baseline-only bare name follows the account's RN cohorts");
+  const none = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": ID, "Account Name": "Quins", "Product Name": "Curriculum Plus", "Baseline Amount - Tableau": "5000" })], otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  assert.strictEqual(none.lines[0].productName, "Curriculum Plus", "unknown family: name left alone");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Prep Select", "RN"), "Prep Select", "only listed names are renamed");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "MED COURSE", "Curriculum Plus", "RN"), "Curriculum Plus", "rules are limited to their product group");
+}
 console.log("all engine tests passed");

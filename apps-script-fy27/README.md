@@ -243,6 +243,10 @@ At the start of every refresh, every input (Tableau, Adjustments, OTC, Manual Ad
 IDs, name, CSM and rating, so baseline rows, OTC cohorts and overrides behave as one account and lines group together. Chains are followed.
 The `Status` column says `Applied: N rows ...` or `NOT APPLIED: reason` (ID not found, same account, ...). Merges do not edit the source tabs.
 
+## One name for the same product (`PRODUCT_RENAMES`)
+
+The same product can arrive under two names: Tableau says "NCLEX RN - Curriculum Plus", OTC says "Curriculum Plus". Cohorts are matched on account + product group + program (RN or PN), never on the product name, so the two were already treated as one product; only the label differed. `PRODUCT_RENAMES` in `FY27Config.gs` now shows one name: a bare "Curriculum Plus" becomes "NCLEX RN - Curriculum Plus" when its program is RN and "PN Curriculum Plus" when it is PN. The program comes from the OTC cohort, or, for a baseline-only line, from the account's OTC cohorts in that group when they all agree; a line whose program cannot be told keeps its name. Line keys do not contain the name, so saved CSM changes and tags still match. Add a rule per name pair, for example `{ group: "NURS", family: "RN", from: ["Prep Select"], to: "NCLEX RN Prep Select" }`.
+
 ## Prior-year loss check (`Prior Loss List` tab, `Prior Loss Check` tab)
 
 A callout list, never a change to the forecast. Paste last year's lost-accounts list (your own analysis, header row included) on `Prior Loss List`; it needs an `Account Name` column and uses `Baseline Amount`, `Latest Comment`, `Outreach Status`, `Q3 First Loss` and `Current CSM` when present. Each refresh, `Prior Loss Check` sets those accounts against the forecast, matched on the account name (case, spacing and punctuation ignored; a similar name is not the same account):

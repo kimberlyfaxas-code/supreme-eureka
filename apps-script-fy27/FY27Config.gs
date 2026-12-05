@@ -74,6 +74,13 @@ const FY27_CFG = {
   // Products whose roster has to be chased every term (sold per learner per academic term, e.g. NCLEX Prep Select). Matched as a fragment of the product name,
   // ignoring case. These are always booking type "Roster Chasing" (stage starts at "Not started"), never an automatic "Rebooking", even when the cohort has a code.
   ROSTER_CHASING_PRODUCTS: ["prep select"],
+  // One display name for the same product. The bare OTC / Tableau name is renamed by program family (RN or PN), because "Curriculum Plus" alone can be either.
+  // Only the name shown changes: cohorts are matched on account + product group + program, and line keys (CSM changes, tags) do not contain the name.
+  // To add one: { group: "NURS", family: "RN", from: ["Prep Select"], to: "NCLEX RN Prep Select" }.
+  PRODUCT_RENAMES: [
+    { group: "NURS", family: "RN", from: ["Curriculum Plus"], to: "NCLEX RN - Curriculum Plus" },
+    { group: "NURS", family: "PN", from: ["Curriculum Plus"], to: "PN Curriculum Plus" }
+  ],
   DORMANT_PROGRAM_ACTION: "zero",
   DORMANT_PROGRAM_WEIGHT: 0.25,   // placeholder, not yet calibrated: the backtest compares baseline lines, not OTC-only cohorts
 
