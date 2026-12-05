@@ -2456,8 +2456,8 @@ function FY27_csmRows_(lines, overrideRows, status) {
     const isNE = c.category === "Not Expected";
     const calcReason = isNE ? c.reason : "";
     const calcStage = isNE ? (c.stage && c.stage !== "Not started" && c.stage !== "Not needed" ? c.stage : "") : c.stage;
-    // an account Salesforce has no CSM for would otherwise show a blank CSM and never appear under anyone's filter: label it, and it sorts after the named CSMs
-    const row = FY27_CSM_COLUMNS.map(function (col) { return col[1] === "csm" && !L.csm ? "(no CSM)" : val(L[col[1]]); });
+    // an account Salesforce has no CSM for would otherwise show a blank CSM and never appear under anyone's filter: label it, and it sorts after the named CSMs (a Black-rated account has dropped us and normally has its CSM removed, so it gets its own label and the real gaps stand out)
+    const row = FY27_CSM_COLUMNS.map(function (col) { return col[1] === "csm" && !L.csm ? (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") : val(L[col[1]]); });
     const saved = status && status[L.key] ? (status[L.key] === "Applied" ? "Applied" : "Not applied") : "";
     return row.concat([FY27_str_(o["Comment"]), saved, (L.flags || []).join(" | "), L.key, c.month, c.amount, c.category, calcReason, calcStage],
       FY27_CSM_DETAIL.map(function (col) { return val(L[col[1]]); }));

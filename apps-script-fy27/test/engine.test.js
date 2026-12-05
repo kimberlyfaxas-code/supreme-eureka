@@ -1737,5 +1737,7 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const col = E.FY27_csmHeaders_().indexOf("CSM");
   const rows = E.FY27_csmRows_(r.lines, [], {});
   assert.deepStrictEqual(rows.map((x) => x[col]), ["Zed Last", "(no CSM)"], "named CSMs first, the unassigned label last");
+  const dropped = E.FY27_csmRows_([Object.assign({}, r.lines[0], { csm: "", rating: "Black" })], [], {});
+  assert.strictEqual(dropped[0][col], "(no CSM - dropped)", "a Black-rated account with no CSM is labelled as dropped");
 }
 console.log("all engine tests passed");
