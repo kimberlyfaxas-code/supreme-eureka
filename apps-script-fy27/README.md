@@ -243,6 +243,17 @@ At the start of every refresh, every input (Tableau, Adjustments, OTC, Manual Ad
 IDs, name, CSM and rating, so baseline rows, OTC cohorts and overrides behave as one account and lines group together. Chains are followed.
 The `Status` column says `Applied: N rows ...` or `NOT APPLIED: reason` (ID not found, same account, ...). Merges do not edit the source tabs.
 
+## Prior-year loss check (`Prior Loss List` tab, `Prior Loss Check` tab)
+
+A callout list, never a change to the forecast. Paste last year's lost-accounts list (your own analysis, header row included) on `Prior Loss List`; it needs an `Account Name` column and uses `Baseline Amount`, `Latest Comment`, `Outreach Status`, `Q3 First Loss` and `Current CSM` when present. Each refresh, `Prior Loss Check` sets those accounts against the forecast, matched on the account name (case, spacing and punctuation ignored; a similar name is not the same account):
+
+- **Still forecasting - check**: the forecast still carries a Forecast Amount for the account. Sorted by weighted $, with the Salesforce rating, CSM and your old comment beside it. This is the list to double-check.
+- **Reviewed**: type a note in the yellow `Review note` column (for example "stayed, confirmed Nov"). The note is kept across refreshes and the row moves out of the check count.
+- **Zeroed in forecast**: the forecast agrees the account is gone.
+- **Not in FY27 baseline**: no prior-year bookings, so there is nothing to lose.
+
+To actually remove an account from the forecast, tag it on `Baseline Tags` or change it on the CSM tab. An account renamed or consolidated since the list was made will show as not in the baseline until its name matches.
+
 ## Link to the current 2026 Nov/Dec forecast
 Paste the current 2026 forecast (same columns as the 2026 forecast file) into the tab `FY26Nov_DecForecast` (`SHEETS.CARRY`); the tab is optional.
 - **Booked early** (`EARLY_BOOKED_TREATMENT = "prior_year"`): while "now" is before 2027, a 2027 cohort whose OTC order is already booked is a

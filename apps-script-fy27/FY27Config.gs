@@ -14,6 +14,8 @@ const FY27_CFG = {
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
+    PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
+    PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
     BASELINE_REFRESH: "Baseline Refresh",
     DASHBOARD: "Dashboard",
     BRIDGE_DATA: "Bridge Data",

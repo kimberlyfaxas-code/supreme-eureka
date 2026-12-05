@@ -1638,4 +1638,44 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(p2.inserts.filter((i) => i.billing === "A100").length, 0, "an existing row is never inserted again");
   assert.strictEqual(p2.updates.length, 0, "nothing changed, nothing to update");
 }
+
+// 88. Prior-year loss check: callouts for lost accounts the forecast still carries
+{
+  const L = (name, base, comment, out, q3, csm) => ({ "Account Name": name, "Baseline Amount": base, "Latest Comment": comment, "Outreach Status": out, "Q3 First Loss": q3 ? "Q3 First Loss" : "", "Current CSM": csm });
+  const F = (name, base, fc, w, rating) => ({ accountName: name, baselineAmount: base, forecastAmount: fc, weightedAmount: w, rating: rating, csm: "Pat" });
+  const lossRows = [
+    L("Kellogg Community College", "18,904.40", "Provided 60 day notice.", "Lost (No Booking Expected)", true, "Drew"),
+    L("Kellogg Community College", "11,769.90", "short", "Lost (No Booking Expected)", false, "Drew"),
+    L("Lehman College- Department of Nursing", "84,710", "Not reactivating", "Non-Recurring Booking", true, "Drew"),
+    L("Rhodes State College", "6,000", "teach out", "Lost (No Booking Expected)", true, "Drew"),
+    L("Northeastern University", "83,396", "", "Lost (No Booking Expected)", false, "Drew"),
+    L("Mount Saint Mary College NY", "37,905", "", "Lost (No Booking Expected)", false, ""),
+    L("", "5", "blank name is ignored", "", false, "")
+  ];
+  const lines = [
+    F("Kellogg Community College", 55000, 55000, 44000, "Gray"), F("Kellogg Community College", 57000, 57010, 45600, "Gray"),
+    F("Lehman College - Department of Nursing", 72873, 72873, 34104, "Red"),      // punctuation differs: same account
+    F("Rhodes State College", 31500, 0, 0, "Black"),
+    F("Mount Saint Mary's University", 180000, 176000, 74000, "Green")             // a different account with a similar name
+  ];
+  const r = E.FY27_priorLossCheck_(lossRows, lines, {});
+  const by = (n) => r.rows.find((x) => x.account.indexOf(n) === 0);
+  assert.strictEqual(r.rows.length, 5, "blank names ignored, repeated lines roll up to one account");
+  assert.strictEqual(by("Kellogg").status, "Still forecasting - check");
+  assert.strictEqual(by("Kellogg").lossLines, 2); assert.ok(Math.abs(by("Kellogg").lossBaseline - 30674.3) < 0.01);
+  assert.strictEqual(by("Kellogg").comment, "Provided 60 day notice.", "the fullest comment is shown");
+  assert.strictEqual(by("Kellogg").fyWeighted, 89600); assert.strictEqual(by("Kellogg").rating, "Gray");
+  assert.strictEqual(by("Lehman").status, "Still forecasting - check", "punctuation and spacing do not break the match");
+  assert.strictEqual(by("Rhodes").status, "Zeroed in forecast");
+  assert.strictEqual(by("Northeastern").status, "Not in FY27 baseline");
+  assert.strictEqual(by("Mount Saint Mary College NY").status, "Not in FY27 baseline", "a similarly named account is not the same account");
+  assert.deepStrictEqual(r.rows.map((x) => x.status).slice(0, 2), ["Still forecasting - check", "Still forecasting - check"]);
+  assert.ok(r.rows[0].account.indexOf("Kellogg") === 0, "check rows are sorted by weighted $");
+  assert.strictEqual(r.totals.check, 2); assert.strictEqual(r.totals.checkWeighted, 89600 + 34104);
+  // a review note moves it out of the check list and out of the check total
+  const r2 = E.FY27_priorLossCheck_(lossRows, lines, { [E.FY27_nameKey_("Lehman College- Department of Nursing")]: "Stayed, confirmed Nov" });
+  assert.strictEqual(r2.rows.find((x) => x.account.indexOf("Lehman") === 0).status, "Reviewed");
+  assert.strictEqual(r2.totals.check, 1); assert.strictEqual(r2.totals.reviewedWeighted, 34104);
+  assert.strictEqual(E.FY27_priorLossCheck_([], lines, {}).rows.length, 0, "empty list is fine");
+}
 console.log("all engine tests passed");

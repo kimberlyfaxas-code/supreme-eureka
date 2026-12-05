@@ -47,7 +47,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -247,6 +247,41 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(!d.periodLabels || d.periodLabels.every((l) => !/^[A-Z][a-z]{2} \d{4}$/.test(l)), "month labels are not date-like");
   assert.ok(/UNIQUE\(FILTER/.test(fx), "lost logo count is distinct accounts");
   assert.ok(/\$S\$3/.test(fx) && /VLOOKUP/.test(fx), "period start / end come from the period table");
+}
+
+
+// prior-year loss check: list tab created, check tab written, notes survive a rebuild
+{
+  const listSh = api.FY27_ensurePriorLossSheet_();
+  assert.ok(listSh.writes.length >= 1 && sheets[CFG.SHEETS.PRIOR_LOSS_LIST], "the Prior Loss List tab is created with a header row");
+  const lossRows = [{ "Account Name": "Kellogg Community College", "Baseline Amount": "1,000", "Latest Comment": "Notice given", "Outreach Status": "Lost", "Q3 First Loss": "Q3 First Loss" },
+    { "Account Name": "Gone Inc", "Baseline Amount": "500", "Latest Comment": "", "Outreach Status": "Lost", "Q3 First Loss": "" }];
+  const lines = [{ accountName: "Kellogg Community College", baselineAmount: 5000, forecastAmount: 5000, weightedAmount: 4000, rating: "Gray", csm: "Pat" }];
+  api.FY27_writePriorLossCheck_(ss, lossRows, lines);
+  const ck = sheets[CFG.SHEETS.PRIOR_LOSS_CHECK];
+  assert.ok(ck.writes.length >= 1, "check tab written (setValues dimensions are enforced by the fake sheet)");
+  // second build: the user typed a note on the Kellogg row; it is read back and the row becomes Reviewed (the summary row says so)
+  ck.getLastRow = () => 7; ck.getLastColumn = () => 13;
+  ck.readValues = () => [["Prior-year loss check"], [], [], [],
+    ["Status", "Account", "", "", "", "", "", "", "", "", "", "", "Review note"],
+    ["Still forecasting - check", "Kellogg Community College", "", "", "", "", "", "", "", "", "", "", "Renewed, CSM confirmed"],
+    ["Not in FY27 baseline", "Gone Inc", "", "", "", "", "", "", "", "", "", "", ""]];
+  const captured = [];
+  const origGet = ck.getRange;
+  ck.getRange = (...a) => { const g = origGet(...a); const sv = g.setValues; g.setValues = function (v) { captured.push(v); return sv.call(g, v); }; return g; };
+  api.FY27_writePriorLossCheck_(ss, lossRows, lines);
+  const grid = captured.find((v) => v.length >= 6);
+  assert.ok(grid, "the grid was written");
+  const hdr = grid[4], kel = grid.find((r) => r[1] === "Kellogg Community College"), gone = grid.find((r) => r[1] === "Gone Inc");
+  assert.strictEqual(hdr[0], "Status"); assert.strictEqual(hdr[12], "Review note");
+  assert.strictEqual(kel[0], "Reviewed", "a typed note survives the rebuild and marks the row reviewed");
+  assert.strictEqual(kel[12], "Renewed, CSM confirmed");
+  assert.strictEqual(gone[0], "Not in FY27 baseline");
+  assert.ok(/1 reviewed/.test(grid[2][0]), "summary line counts it: " + grid[2][0]);
+  ck.readValues = () => [[""]];
+  captured.length = 0;
+  api.FY27_writePriorLossCheck_(ss, [], lines);   // empty list: a pointer to the paste tab, no throw
+  assert.ok(/Paste last year/.test(captured.find((v) => v.length >= 5)[2][0]));
 }
 
 assert.ok(sheets[CFG.SHEETS.OVERRIDES].writes.length >= 1, "overrides header written");

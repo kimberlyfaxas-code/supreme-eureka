@@ -152,6 +152,8 @@ function FY27_runOnce_() {
       rawHistory.forEach(function (r) { const m = FY27_crosstabMonth_(r["Transaction Date Group"]); if (m) yrs[m.slice(0, 4)] = true; });
       if (Object.keys(yrs).length < 2) ss.toast("The booking history covers only " + Object.keys(yrs).join(", ") + ". If you pasted 2024-2026, format the 'Transaction Date Group' column as Plain text before pasting, otherwise Sheets turns Jan-24 into a date.", "FY27 Forecast", 15);
     }
+    const lossListSheet = FY27_ensurePriorLossSheet_();
+    const lossList = FY27_gridToRows_(lossListSheet.getDataRange().getValues());
     const adjSheet = cfg.USE_ADJUSTMENTS_TAB ? ss.getSheetByName(cfg.SHEETS.ADJUSTMENTS) : null;   // optional: negative adjustments live here
     const adjustments = adjSheet ? FY27_gridToRows_(adjSheet.getDataRange().getValues()) : { rows: [] };
 
@@ -194,6 +196,7 @@ function FY27_runOnce_() {
     FY27_writeMergeStatus_(mergeSheet, result.stats.mergeResults);
     FY27_writeBaselineReview_(ss, result);
     FY27_writeOtcReview_(ss, result);
+    try { FY27_writePriorLossCheck_(ss, lossList.rows, result.lines); } catch (lossErr) { ss.toast("Prior Loss Check skipped: " + lossErr.message, "FY27 Forecast", 8); }
     FY27_writeOtcTagStatus_(otcTagSheet, result.stats.otcTagStatus);
     FY27_writeBaselineTagStatus_(tagSheet, result.stats.baselineTagStatus);
     try { FY27_appendRunLog_(ss, result); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
@@ -1169,6 +1172,80 @@ function FY27_addLinkIds_(sh, rows) {
       if (url) r["Account Link"] = url;
     });
   } catch (err) { /* links are a bonus; names and IDs still match */ }
+}
+
+/* ---------------- Prior Loss List / Prior Loss Check ---------------- */
+
+/** Paste last year's lost-accounts list here (header row included; needs "Account Name", and uses Baseline Amount, Latest Comment, Outreach Status, Q3 First Loss, Current CSM when present). */
+function FY27_ensurePriorLossSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(FY27_CFG.SHEETS.PRIOR_LOSS_LIST);
+  if (!sh) {
+    sh = ss.insertSheet(FY27_CFG.SHEETS.PRIOR_LOSS_LIST);
+    const hdr = ["Account Name", "Baseline Amount", "Outreach Status", "Latest Comment", "Q3 First Loss", "Current CSM"];
+    sh.getRange(1, 1, 1, hdr.length).setValues([hdr]);
+    sh.getRange(1, 1, 1, hdr.length).setFontWeight("bold").setBackground("#FFF2CC");
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1).setNote("Paste last year's lost-accounts list here (your Detail5 tab, header row included). One row per lost line is fine. The 'Prior Loss Check' tab then shows which of these accounts still carry forecast. Nothing here changes the forecast.");
+  }
+  return sh;
+}
+
+/**
+ * Callout tab: accounts from the prior-year lost list that the forecast still carries (check them), the ones it agrees on, and the ones with no baseline.
+ * Type a Review note on a row to mark it checked; notes are kept across rebuilds (matched on the account name) and move the row to "Reviewed". Changes no forecast number.
+ */
+function FY27_writePriorLossCheck_(ss, lossRows, lines) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.PRIOR_LOSS_CHECK) || ss.insertSheet(cfg.SHEETS.PRIOR_LOSS_CHECK);
+  const HEADERS = ["Status", "Account", "Your lost lines", "Your lost baseline $", "Your outreach status", "Q3 first loss", "Your comment",
+    "FY" + cfg.FORECAST_YEAR + " baseline $", "FY" + cfg.FORECAST_YEAR + " forecast $", "FY" + cfg.FORECAST_YEAR + " weighted $", "Rating", "CSM", "Review note"];
+  const HEADER_ROW = 5;
+  // keep the notes typed on the last build
+  const notes = {};
+  try {
+    const old = sh.getDataRange().getValues();
+    let hr = -1;
+    for (let i = 0; i < old.length && hr < 0; i++) if (String(old[i][0]).trim() === "Status" && String(old[i][1]).trim() === "Account") hr = i;
+    if (hr >= 0) {
+      const nc = old[hr].map(function (h) { return String(h).trim(); }).indexOf("Review note");
+      if (nc >= 0) for (let i = hr + 1; i < old.length; i++) { const k = FY27_nameKey_(old[i][1]), n = FY27_str_(old[i][nc]); if (k && n) notes[k] = n; }
+    }
+  } catch (e) { /* first build: no notes yet */ }
+
+  const listHasRows = (lossRows || []).some(function (r) { return FY27_str_(FY27_pick_(r, ["Account Name", "Account"])); });
+  const res = FY27_priorLossCheck_(lossRows, lines, notes);
+  const t = res.totals;
+  const existingFilter = sh.getFilter && sh.getFilter();
+  if (existingFilter) existingFilter.remove();
+  sh.clear(); sh.clearFormats(); FY27_resetFormats_(sh);
+  const money = function (n) { return "$" + Math.round(n).toLocaleString("en-US"); };
+  const width = HEADERS.length;
+  const pad = function (r) { while (r.length < width) r.push(""); return r; };
+  const top = [
+    pad(["Prior-year loss check"]),
+    pad(["Accounts on your '" + cfg.SHEETS.PRIOR_LOSS_LIST + "' tab (last year's lost list) set against the FY" + cfg.FORECAST_YEAR + " forecast, matched on account name. A callout list only: no forecast number changes. Rating is the Salesforce health color (Red / Yellow / Gray / Green); a Red rating usually means the account is at risk but still here. Type a Review note on a row to mark it checked (kept across refreshes). To take an account out of the forecast, tag it on Baseline Tags or the CSM tab."]),
+    pad(listHasRows
+      ? [t.check + " accounts still forecasting (" + money(t.checkWeighted) + " weighted, " + money(t.checkForecast) + " full value) | " + t.reviewed + " reviewed (" + money(t.reviewedWeighted) + " weighted) | " + t.zeroed + " zeroed in the forecast (" + money(t.zeroedBaseline) + " of FY" + cfg.FORECAST_YEAR + " baseline) | " + t.notIn + " not in the FY" + cfg.FORECAST_YEAR + " baseline (no " + (cfg.FORECAST_YEAR - 1) + " bookings)"]
+      : ["Paste last year's lost-accounts list on the '" + cfg.SHEETS.PRIOR_LOSS_LIST + "' tab (header row included), then refresh."]),
+    pad([])
+  ];
+  const body = res.rows.map(function (r) {
+    return [r.status, r.account, r.lossLines, r.lossBaseline, r.outreach, r.q3 ? "Yes" : "", r.comment, r.fyBaseline, r.fyForecast, r.fyWeighted, r.rating, r.csm, r.note];
+  });
+  const out = top.concat([HEADERS], body);
+  sh.getRange(1, 1, out.length, width).setValues(out);
+  sh.setFrozenRows(HEADER_ROW);
+  sh.getRange(1, 1).setFontWeight("bold").setFontSize(14);
+  sh.getRange(HEADER_ROW, 1, 1, width).setFontWeight("bold").setBackground("#E7EDF6");
+  if (body.length) {
+    const first = HEADER_ROW + 1, n = body.length;
+    [4, 8, 9, 10].forEach(function (c) { sh.getRange(first, c, n, 1).setNumberFormat("$#,##0"); });
+    sh.getRange(first, 7, n, 1).setWrap(true);
+    sh.getRange(first, width, n, 1).setBackground("#FFF2CC");
+    sh.getRange(HEADER_ROW, 1, n + 1, width).createFilter();
+  }
+  sh.setColumnWidth(1, 160); sh.setColumnWidth(2, 260); sh.setColumnWidth(7, 380); sh.setColumnWidth(width, 260);
 }
 
 /* ---------------- Account Merges tab ---------------- */

@@ -410,6 +410,71 @@ function FY27_idFromUrl_(url) {
   return m ? m[1] : "";
 }
 
+/* ---------------- prior-year loss check ---------------- */
+
+/**
+ * Callout list, never a change to the forecast: every account on the user's prior-year lost-accounts list (any sheet with Account Name, Baseline Amount, Latest Comment,
+ * Outreach Status, Q3 First Loss, optional Current CSM) set against the forecast lines. Matched on the account name (spelling, case and punctuation ignored).
+ *   "Still forecasting - check"  the forecast still carries a Forecast Amount for the account (the one to look at; sorted by weighted $)
+ *   "Zeroed in forecast"         the forecast agrees (Forecast Amount is 0 on every line)
+ *   "Not in FY27 baseline"       no 2026 bookings, so nothing to lose
+ * notes: { nameKey: "text" } review notes the user typed earlier; an account with a note moves from "check" to "Reviewed".
+ */
+function FY27_priorLossCheck_(lossRows, lines, notes) {
+  notes = notes || {};
+  const loss = {}, order = [];
+  (lossRows || []).forEach(function (r) {
+    const name = FY27_str_(FY27_pick_(r, ["Account Name", "Account"]));
+    const key = FY27_nameKey_(name);
+    if (!key) return;
+    if (!loss[key]) { loss[key] = { key: key, name: name, lines: 0, baseline: 0, comment: "", outreach: [], q3: false, csm: "" }; order.push(key); }
+    const L = loss[key];
+    L.lines++;
+    L.baseline += FY27_num_(FY27_pick_(r, ["Baseline Amount", "Baseline"]));
+    const c = FY27_str_(FY27_pick_(r, ["Latest Comment", "Comment"]));
+    if (c && c.length > L.comment.length) L.comment = c;           // the fullest note is the most useful one
+    const o = FY27_str_(FY27_pick_(r, ["Outreach Status"]));
+    if (o && L.outreach.indexOf(o) < 0) L.outreach.push(o);
+    if (FY27_str_(FY27_pick_(r, ["Q3 First Loss"]))) L.q3 = true;
+    if (!L.csm) L.csm = FY27_str_(FY27_pick_(r, ["Current CSM", "Q3 CSM"]));
+  });
+  const fc = {};
+  (lines || []).forEach(function (l) {
+    const key = FY27_nameKey_(l.accountName);
+    if (!key) return;
+    const a = fc[key] || (fc[key] = { baseline: 0, forecast: 0, weighted: 0, lines: 0, ratings: [], csm: "" });
+    a.baseline += l.baselineAmount || 0; a.forecast += l.forecastAmount || 0; a.weighted += l.weightedAmount || 0; a.lines++;
+    const rt = FY27_str_(l.rating); if (rt && a.ratings.indexOf(rt) < 0) a.ratings.push(rt);
+    if (!a.csm) a.csm = FY27_str_(l.csm);
+  });
+  const rank = { "Still forecasting - check": 0, "Reviewed": 1, "Zeroed in forecast": 2, "Not in FY27 baseline": 3 };
+  const rows = order.map(function (key) {
+    const L = loss[key], f = fc[key];
+    const note = FY27_str_(notes[key]);
+    let status;
+    if (!f) status = "Not in FY27 baseline";
+    else if (Math.abs(f.forecast) < 0.5) status = "Zeroed in forecast";
+    else status = note ? "Reviewed" : "Still forecasting - check";
+    return {
+      key: key, status: status, account: L.name, lossLines: L.lines, lossBaseline: L.baseline, outreach: L.outreach.join("; "), q3: L.q3, comment: L.comment,
+      fyBaseline: f ? f.baseline : 0, fyForecast: f ? f.forecast : 0, fyWeighted: f ? f.weighted : 0, fyLines: f ? f.lines : 0,
+      rating: f ? f.ratings.join(", ") : "", csm: f ? f.csm || L.csm : L.csm, note: note
+    };
+  });
+  rows.sort(function (a, b) { return (rank[a.status] - rank[b.status]) || (b.fyWeighted - a.fyWeighted) || (b.lossBaseline - a.lossBaseline); });
+  const sum = function (st, k) { return rows.filter(function (r) { return r.status === st; }).reduce(function (t, r) { return t + r[k]; }, 0); };
+  const cnt = function (st) { return rows.filter(function (r) { return r.status === st; }).length; };
+  return {
+    rows: rows,
+    totals: {
+      accounts: rows.length, lossBaseline: rows.reduce(function (t, r) { return t + r.lossBaseline; }, 0),
+      check: cnt("Still forecasting - check"), checkWeighted: sum("Still forecasting - check", "fyWeighted"), checkForecast: sum("Still forecasting - check", "fyForecast"),
+      reviewed: cnt("Reviewed"), reviewedWeighted: sum("Reviewed", "fyWeighted"),
+      zeroed: cnt("Zeroed in forecast"), zeroedBaseline: sum("Zeroed in forecast", "fyBaseline"), notIn: cnt("Not in FY27 baseline")
+    }
+  };
+}
+
 /* ---------------- baseline from the booking crosstab ---------------- */
 
 /**
@@ -2490,6 +2555,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
