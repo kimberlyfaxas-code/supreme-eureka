@@ -17,6 +17,8 @@ function makeSheet(name) {
       assert.ok(Array.isArray(vals) && vals.length === (nr || 1), `${name}: ${vals.length} rows vs range ${nr}`);
       vals.forEach((row, i) => assert.strictEqual(row.length, nc || 1, `${name} row ${i + 1}: data has ${row.length} but the range has ${nc || 1}`));
       sh.writes.push([r, c, vals.length, vals[0] ? vals[0].length : 0]);
+      sh.grids = (sh.grids || []).concat([{ r, c, vals }]);
+      vals.forEach((row, i) => row.forEach((v, j) => { if (typeof v === "string" && v[0] === "=") (sh.formulaLog = sh.formulaLog || []).push([r + i, c + j, v]); }));
       return this;
     },
     setNumberFormat() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
@@ -27,10 +29,10 @@ function makeSheet(name) {
     getSheet() { return sh; }, getRow() { return r; }, getColumn() { return c; }, getLastRow() { return r + (nr || 1) - 1; }, getLastColumn() { return c + (nc || 1) - 1; },
     getValues() { return sh.readValues ? sh.readValues(r, c, nr || 1, nc || 1) : Array.from({ length: nr || 1 }, () => Array(nc || 1).fill("")); }
   });
-  sh.getRange = (r, c, nr, nc) => (typeof r === "string" ? rawGetRange.apply(null, a1(r)) : rawGetRange(r, c, nr, nc));
+  sh.getRange = (r, c, nr, nc) => (sh.rangeCalls = (sh.rangeCalls || 0) + 1, typeof r === "string" ? rawGetRange.apply(null, a1(r)) : rawGetRange(r, c, nr, nc));
   sh.newChart = () => builder(); sh.insertChart = () => { sh.charts = (sh.charts || 0) + 1; }; sh.removeChart = () => {}; sh.getCharts = () => []; sh.getName = () => name; sh.getFilter = () => null; sh.getProtections = () => []; sh.setConditionalFormatRules = (r) => { sh.cfRules = r; }; sh.setFrozenColumns = (n) => { sh.frozenCols = n; };
   sh.hideColumns = (c) => { sh.hidden.push(c); }; sh.getDataRange = () => sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn());
-  sh.getMaxRows = () => 1000; sh.getMaxColumns = () => 26; sh.clear = () => sh; sh.clearFormats = () => sh; sh.setFrozenRows = () => sh; sh.autoResizeColumns = () => sh; sh.setColumnWidth = () => sh;
+  sh.getMaxRows = () => 1000; sh.getMaxColumns = () => 26; sh.clear = () => sh; sh.clearFormats = () => sh; sh.setFrozenRows = () => sh; sh.autoResizeColumns = () => sh; sh.setColumnWidth = () => sh; sh.setColumnWidths = (c, n, w) => { sh.widthCalls = (sh.widthCalls || 0) + 1; return sh; }; sh.getRangeList = (l) => { sh.rangeLists = (sh.rangeLists || []).concat([l]); return chain; };
   sh.getLastRow = () => 1; sh.getLastColumn = () => 1;
   return sh;
 }
@@ -247,6 +249,28 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(!d.periodLabels || d.periodLabels.every((l) => !/^[A-Z][a-z]{2} \d{4}$/.test(l)), "month labels are not date-like");
   assert.ok(/UNIQUE\(FILTER/.test(fx), "lost logo count is distinct accounts");
   assert.ok(/\$S\$3/.test(fx) && /VLOOKUP/.test(fx), "period start / end come from the period table");
+  // blocks, not cells: the dashboard used to make several hundred separate range calls (each one a round trip to Sheets)
+  assert.ok(d.rangeCalls < 110, "dashboard writes in blocks (range calls: " + d.rangeCalls + ")");
+  // the block-written formulas still land in the right cells
+  const at = (r, c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop(); return hit ? hit[2] : undefined; };
+  assert.ok(/^=SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,\$A11,/.test(at(11, 2)), "B11: baseline step sums its own label");
+  assert.strictEqual(at(11, 3), "=B11", "C11: running total starts at the baseline");
+  assert.strictEqual(at(12, 3), "=C11+B12", "C12: running total adds the step");
+  assert.strictEqual(at(12, 4), "=MIN(C11,C12)", "D12: waterfall base");
+  assert.strictEqual(at(12, 6), "=MAX(B12,0)", "F12: increase");
+  assert.strictEqual(at(12, 7), "=MAX(-B12,0)", "G12: decrease");
+  assert.ok(/^=C\d+$/.test(at(24, 2)) || /^=C\d+$/.test(at(23, 2)), "a subtotal row repeats the running total");
+  assert.ok(/^=SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,"Baseline",'Bridge Data'!\$A:\$A,\$A74,/.test(at(74, 2)), "B74: month baseline");
+  assert.strictEqual(at(74, 5), '=IFERROR((C74-F74)/B74,"")', "E74: net retention");
+  assert.strictEqual(at(85, 6).indexOf("=SUMIFS("), 0, "F85: last month new sales");
+  assert.strictEqual(at(86, 2), "=SUM(B74:B85)", "B86: total row");
+  assert.strictEqual(at(86, 10), "=SUM(J74:J85)", "J86: total row");
+  assert.ok(/^=IFERROR\(\(C86-F86\)\/B86/.test(at(86, 5)), "E86: net retention of the year");
+  assert.ok(/UNIQUE\(FILTER/.test(at(91, 6)) && /\$A91/.test(at(91, 6)), "F91: first product group row counts its lost accounts");
+  assert.ok(/-SUMIFS\(/.test(at(91, 8)), "H91: lost $ is negated baseline");
+  assert.strictEqual(at(6, 1), "=B11", "A6: baseline KPI");
+  assert.strictEqual(at(6, 3), "=B25", "C6: weighted forecast KPI");
+  assert.ok(/of baseline on lost lines/.test(at(7, 13)), "M7: lost-lines note");
 }
 
 

@@ -1700,7 +1700,25 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(sep.productName, "NCLEX RN - Curriculum Plus", "baseline-only bare name follows the account's RN cohorts");
   const none = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": ID, "Account Name": "Quins", "Product Name": "Curriculum Plus", "Baseline Amount - Tableau": "5000" })], otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
   assert.strictEqual(none.lines[0].productName, "Curriculum Plus", "unknown family: name left alone");
-  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Prep Select", "RN"), "Prep Select", "only listed names are renamed");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Single Test RN", "RN"), "Single Test RN", "only listed names are renamed");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Prep Select", "RN"), "NCLEX RN Prep Select");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Total Prep", "RN"), "NCLEX RN - Total Prep");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Testing Select", "RN"), "RN Testing Select");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Prep Select", "PN"), "Prep Select", "no PN rule for the bare name: nothing in the data supports one");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "PN PrepSelect", "PN"), "PN Prep Select", "spelling variant");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "NCLEX RN Prep Select", "RN"), "NCLEX RN Prep Select", "the longer name is already right");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "prep select", "RN"), "NCLEX RN Prep Select", "case does not matter");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "NURSING COURSE", "Prep Select", "Other"), "Prep Select", "unknown program: left alone");
+  assert.strictEqual(E.FY27_canonProduct_(CFG, "MED COURSE", "Prep Select", "RN"), "Prep Select", "limited to the nursing group");
   assert.strictEqual(E.FY27_canonProduct_(CFG, "MED COURSE", "Curriculum Plus", "RN"), "Curriculum Plus", "rules are limited to their product group");
 }
+// 90. Sharing the alternative-model engine runs between the overall table and the by-group tab changes nothing but the time
+(function () {
+  const G = (id, group, amt) => tab({ "FULL ID": id, "Product Group": group, "Product Name": group === "MED COURSE" ? "Step 1 Live Online" : "NCLEX RN - Curriculum Plus", "Baseline Amount - Tableau": String(amt) });
+  const input = { tableau: [G("0014u000025SHRA0001", "NURSING COURSE", 4000), G("0014u000025SHRB0001", "MED COURSE", 6000)], otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 18) };
+  const res = E.FY27_buildForecast(input, CFG);
+  const shared = E.FY27_retentionModelResults_(input, CFG, res);
+  assert.deepStrictEqual(E.FY27_retentionModels_(input, CFG, res, shared), E.FY27_retentionModels_(input, CFG, res), "overall table: same numbers with shared runs");
+  assert.deepStrictEqual(E.FY27_retentionByGroup_(input, CFG, res, null, "2026-10", null, shared), E.FY27_retentionByGroup_(input, CFG, res, null, "2026-10", null), "by-group tab: same numbers with shared runs");
+})();
 console.log("all engine tests passed");

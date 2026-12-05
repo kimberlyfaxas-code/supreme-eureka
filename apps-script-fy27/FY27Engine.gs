@@ -2323,14 +2323,17 @@ function FY27_retentionRows_(modelResults, defaultResult, group) {
   });
 }
 
-/** Re-run the engine under the alternative models so their predicted retention can be compared side by side. */
-function FY27_retentionModels_(input, cfg, defaultResult) {
-  return FY27_retentionRows_(FY27_retentionModelResults_(input, cfg, defaultResult), defaultResult, "");
+/**
+ * Re-run the engine under the alternative models so their predicted retention can be compared side by side.
+ * modelResults (optional): the output of FY27_retentionModelResults_, so the by-group tab can reuse the same runs instead of repeating them.
+ */
+function FY27_retentionModels_(input, cfg, defaultResult, modelResults) {
+  return FY27_retentionRows_(modelResults || FY27_retentionModelResults_(input, cfg, defaultResult), defaultResult, "");
 }
 
 /** Everything the "Retention by Group" tab shows, for each product group. */
-function FY27_retentionByGroup_(input, cfg, defaultResult, rawRows, lastCompleteMonth, refRows) {
-  const results = FY27_retentionModelResults_(input, cfg, defaultResult);
+function FY27_retentionByGroup_(input, cfg, defaultResult, rawRows, lastCompleteMonth, refRows, modelResults) {
+  const results = modelResults || FY27_retentionModelResults_(input, cfg, defaultResult);
   const out = {};
   (cfg.PRODUCT_GROUPS || []).forEach(function (g) {
     out[g] = {
@@ -2586,7 +2589,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     FY27_buildForecast: FY27_buildForecast, FY27_gridToRows_: FY27_gridToRows_,
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
-    FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_,
+    FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_

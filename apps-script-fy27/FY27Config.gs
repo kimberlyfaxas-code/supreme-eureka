@@ -76,10 +76,15 @@ const FY27_CFG = {
   ROSTER_CHASING_PRODUCTS: ["prep select"],
   // One display name for the same product. The bare OTC / Tableau name is renamed by program family (RN or PN), because "Curriculum Plus" alone can be either.
   // Only the name shown changes: cohorts are matched on account + product group + program, and line keys (CSM changes, tags) do not contain the name.
-  // To add one: { group: "NURS", family: "RN", from: ["Prep Select"], to: "NCLEX RN Prep Select" }.
+  // To add one: { group: "NURS", family: "PN", from: ["Prep Select"], to: "PN Prep Select" } (the group is a substring of the product group, family is RN / PN / ...).
   PRODUCT_RENAMES: [
     { group: "NURS", family: "RN", from: ["Curriculum Plus"], to: "NCLEX RN - Curriculum Plus" },
-    { group: "NURS", family: "PN", from: ["Curriculum Plus"], to: "PN Curriculum Plus" }
+    { group: "NURS", family: "PN", from: ["Curriculum Plus"], to: "PN Curriculum Plus" },
+    // Tableau / OTC carry the bare names below on lines whose program is NCLEX RN (checked against the data: no bare name was tied to PN), next to the longer names on other lines
+    { group: "NURS", family: "RN", from: ["Prep Select"], to: "NCLEX RN Prep Select" },
+    { group: "NURS", family: "RN", from: ["Total Prep"], to: "NCLEX RN - Total Prep" },
+    { group: "NURS", family: "RN", from: ["Testing Select"], to: "RN Testing Select" },
+    { group: "NURS", family: "PN", from: ["PN PrepSelect"], to: "PN Prep Select" }      // a spelling variant on OTC cohorts of the NCLEX PN program
   ],
   DORMANT_PROGRAM_ACTION: "zero",
   DORMANT_PROGRAM_WEIGHT: 0.25,   // placeholder, not yet calibrated: the backtest compares baseline lines, not OTC-only cohorts
