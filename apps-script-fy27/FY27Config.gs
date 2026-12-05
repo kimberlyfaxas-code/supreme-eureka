@@ -203,8 +203,9 @@ const FY27_CFG = {
   AT_RISK_WEIGHT_RULES: [
     // Med and Allied Health are flat fees per contract term plus small add-on bookings when a school exceeds its allocated students. The flat fee
     // repeats only if the contract is alive; add-ons are variable and rarely repeat. Backtest (baseline-only Med/Allied lines): add-ons under
-    // $1k kept 8%, $1-5k kept 23%; flat fees with the contract ended kept 4% (that backtest saw later renewals, so 10% is used), with the contract
-    // covering the term kept 38%.
+    // $1k kept 8%, $1-5k kept 23%; flat fees with the contract ended kept 4% (that backtest saw later renewals), with the contract covering the
+    // term kept 38%. The weights below were set on 2026-11-23 (commit 74a380c) after the corrected as-of backtest: contract ended 40%, covers 30%.
+    // NOTE: ended (40%) is weighted ABOVE covers (30%), which is unusual; it is on the leadership weights review for a decision.
     { name: "Med/Allied flat fee, contract ended",     flatFee: true, ended: true,      weight: 0.40 },
     { name: "Med/Allied flat fee, contract covers",    flatFee: true, covers: true,     weight: 0.30 },
     { name: "Med/Allied flat fee, no contract data",   flatFee: true, noContract: true, weight: 0.50 },
