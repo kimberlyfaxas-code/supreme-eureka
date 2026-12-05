@@ -1740,4 +1740,15 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const dropped = E.FY27_csmRows_([Object.assign({}, r.lines[0], { csm: "", rating: "Black" })], [], {});
   assert.strictEqual(dropped[0][col], "(no CSM - dropped)", "a Black-rated account with no CSM is labelled as dropped");
 }
+// 93. A Tableau line billed under the Kaplan Account Number (A######) takes its Full ID, CSM and rating from the Salesforce row with that number; a shared number is not trusted
+{
+  const sfRow = (o) => Object.assign({ "Account Name": "Dillard University", "Rating": "Green", "Client Success Manager": "Brannigan Smith", "FULL ID": "0014u000025KANA0001", "Kaplan Account Number": "A184977", "Student Org Id": "0013b00001qA749AAC" }, o);
+  const t1 = tab({ "FULL ID": "", "Billing ID": "A184977", "Account Name": "Dillard University", "Rating": "", "Client Success Manager": "", "Baseline Amount - Tableau": "5000" });
+  const ok = E.FY27_buildForecast({ tableau: [t1], otc: [], salesforce: [sfRow({})], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  assert.strictEqual(ok.lines[0].fullId, "0014u000025KANA0001", "Full ID comes from the Salesforce row with that Kaplan Account Number");
+  assert.strictEqual(ok.lines[0].csm, "Brannigan Smith");
+  assert.strictEqual(ok.lines[0].rating, "Green");
+  const shared = E.FY27_buildForecast({ tableau: [t1], otc: [], salesforce: [sfRow({}), sfRow({ "FULL ID": "0014u000025KANB0002", "Client Success Manager": "Someone Else" })], overrides: [], adjustments: [], now: new Date(2026, 10, 18) }, CFG);
+  assert.strictEqual(shared.lines[0].csm, "", "a Kaplan Account Number on two Salesforce rows is not used");
+}
 console.log("all engine tests passed");

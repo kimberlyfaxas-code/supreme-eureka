@@ -612,12 +612,16 @@ const FY27_SF_FIELDS = ["FULL ID", "Rating", "Client Category", "Client Sub-Cate
 function FY27_fillFromSalesforce_(input) {
   const sf = input.salesforce || [];
   const out = { input: input, filled: 0, rows: 0 };
-  const byOrg = {}, byFull = {};
+  const byOrg = {}, byFull = {}, byKan = {}, kanCount = {};
   sf.forEach(function (r) {
     const o = FY27_id15_(r["Student Org Id"] || r["Student Org ID"] || r["Billing ID"]), f = FY27_id15_(r["FULL ID"]);
     if (o && !byOrg[o]) byOrg[o] = r;
     if (f && !byFull[f]) byFull[f] = r;
+    // the Kaplan Account Number is the newer billing ID (A######): Tableau lines billed under it match here, with no merge row needed
+    const kn = FY27_id15_(r["Kaplan Account Number"]);
+    if (kn) { kanCount[kn] = (kanCount[kn] || 0) + 1; if (!byKan[kn]) byKan[kn] = r; }
   });
+  Object.keys(kanCount).forEach(function (k) { if (kanCount[k] > 1) delete byKan[k]; });      // a number shared by several accounts proves nothing: leave those rows alone
   // the billing ID is the last (...) of "Account Name with Billing ID" / "Account Name with Student Org" when the tab's own formula column is missing
   const idFromLabel = function (r) {
     const m = /\(([^()]+)\)\s*$/.exec(FY27_str_(r["Account Name with Billing ID"] || r["Account Name with Student Org"]));
@@ -634,7 +638,7 @@ function FY27_fillFromSalesforce_(input) {
         if (nm) { if (r === r0) r = Object.assign({}, r0); r["Account Name"] = nm; }
       }
       let hit = null;
-      for (let i = 0; i < idCols.length && !hit; i++) { const k = FY27_id15_(r[idCols[i]]); if (k) hit = byOrg[k] || byFull[k] || null; }
+      for (let i = 0; i < idCols.length && !hit; i++) { const k = FY27_id15_(r[idCols[i]]); if (k) hit = byOrg[k] || byFull[k] || byKan[k] || null; }
       if (!hit) { const k = FY27_id15_(r["FULL ID"]); if (k) hit = byFull[k] || null; }
       if (!hit) return r;
       let copy = null;
