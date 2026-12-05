@@ -1920,7 +1920,16 @@ function FY27_buildForecast(input, cfg) {
       L.weight = w === undefined ? 1 : w;
       L.flags.push("Manual override: category " + cat);
     }
-    if (reasonRaw) L.reason = reasonRaw;
+    if (reasonRaw) {
+      L.reason = reasonRaw;
+      // picking a Not Expected Reason is a CSM saying "this line is not expected": it sets the category too, unless they picked another category themselves
+      if (!cat && L.expectation !== "Not Expected") {
+        L.expectation = "Not Expected";
+        const wNE = cfg.WEIGHTS && cfg.WEIGHTS["Not Expected"];
+        L.weight = wNE === undefined ? 0 : wNE;
+        L.flags.push("Manual override: reason " + reasonRaw + " sets Not Expected");
+      }
+    }
     if (stageRaw) L.stage = stageRaw;
     if (exclude) { L.forecastAmount = 0; L.expectation = "Not Expected"; L.flags.push("Manual override: excluded"); }
     if (amt !== "") {
@@ -2549,7 +2558,7 @@ function FY27_readmeLines_(cfg) {
     ["Expected - we expect it to book as shown (counts " + pct("Expected") + " in the weighted forecast)."],
     ["At Risk - could happen but we are not sure (weighted). The 'Why' says what is uncertain."],
     ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer."],
-    ["Not Expected - we do not expect it (counts $0). Pick a reason: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error. At the next refresh the Forecast $ becomes $0 on its own (you do not need to clear it); the amount it was worth stays in 'Value If Booked' on the Forecast tab."],
+    ["Not Expected - we do not expect it (counts $0). Picking a reason below is enough on its own to set Not Expected. Reasons: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error. At the next refresh the Forecast $ becomes $0 on its own (you do not need to clear it); the amount it was worth stays in 'Value If Booked' on the Forecast tab."],
     [""],
     ["WEIGHTED $ - the number to use for totals"],
     ["'Forecast $ (full value)' is what the line is worth if it books. 'Weighted $' multiplies it by how likely that kind of line has been to book (Expected 100%, At Risk and Pending Contract lower, Not Expected 0%)."],

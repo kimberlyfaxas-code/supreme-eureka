@@ -1779,4 +1779,33 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(both.lines[0].forecastAmount, 0);
   assert.strictEqual(both.lines[0].valueIfBooked, 4000);
 }
+// 95. Picking only a Not Expected Reason (category untouched) sets the line to Not Expected, $0; another category the CSM picked wins
+{
+  const F = "0014u000025REASON001";
+  const t = [tab({ "FULL ID": F, "Baseline Amount - Tableau": "3000" })];
+  const base = run(t, []);
+  const key = base.lines[0].key;
+  const r1 = run(t, [], [], [{ "Line Key": key, "Not Expected Reason": "Adjustment" }]);
+  assert.strictEqual(r1.lines[0].expectation, "Not Expected", "the reason alone marks the line Not Expected");
+  assert.strictEqual(r1.lines[0].reason, "Adjustment");
+  assert.strictEqual(r1.lines[0].forecastAmount, 0);
+  assert.strictEqual(r1.lines[0].weightedAmount, 0);
+  assert.strictEqual(r1.lines[0].valueIfBooked, 3000);
+  assert.ok(r1.bridge.some((b) => b.key === key && b.step === "Not expected this term" && b.amount === -3000), "bridge: not expected this term");
+  const lost = run(t, [], [], [{ "Line Key": key, "Not Expected Reason": "Lost" }]);
+  assert.ok(lost.bridge.some((b) => b.key === key && b.step === "Lost logos" && b.amount === -3000), "a Lost reason alone is a lost step");
+  const keep = run(t, [], [], [{ "Line Key": key, "Forecast Category": "At Risk", "Not Expected Reason": "Adjustment" }]);
+  assert.strictEqual(keep.lines[0].expectation, "At Risk", "a category the CSM picked is not overridden by the reason");
+  assert.strictEqual(keep.lines[0].forecastAmount, 3000);
+  assert.strictEqual(keep.lines[0].reason, "");
+  // the CSM tab round trip: only the reason cell differs from Calc, and that is what is saved
+  const hdr = E.FY27_csmHeaders_();
+  const row = E.FY27_csmRows_(base.lines, [], {})[0].slice();
+  row[hdr.indexOf("Not Expected Reason")] = "Adjustment";
+  const rec = E.FY27_overrideRecFromCsmRow_(hdr, row);
+  assert.strictEqual(rec["Not Expected Reason"], "Adjustment");
+  assert.ok(!rec["Forecast Category"], "the category cell was not changed, so only the reason is saved");
+  const r2 = run(t, [], [], [Object.assign({ "Line Key": key }, rec)]);
+  assert.strictEqual(r2.lines[0].forecastAmount, 0, "and that saved reason is enough");
+}
 console.log("all engine tests passed");

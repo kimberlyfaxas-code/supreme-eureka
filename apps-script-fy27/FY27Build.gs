@@ -1496,7 +1496,7 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   note("Forecast Month", "YELLOW = you can type here. Only if it will book in a different month than shown. Saved as you type, applied at the next refresh.");
   note("Forecast $", "YELLOW = you can type here. Only if the amount is wrong: this is the full value if it books (Weighted $ is the likelihood-adjusted number).");
   note("Forecast Category", "YELLOW = you can type here (dropdown). Change what the forecast says about this line.");
-  note("Not Expected Reason", "YELLOW = you can type here (dropdown). Only used when the category is Not Expected.");
+  note("Not Expected Reason", "YELLOW = you can type here (dropdown). Picking a reason sets the line to Not Expected ($0) at the next refresh, so you do not also need to change the category.");
   note("Roster Stage", "YELLOW = you can type here (dropdown).");
   note("Comment", "YELLOW = you can type here. Free text, saved with the line.");
   note("Forecast Quarter", "Calculated from Forecast Month (it changes if you type a different month).");
