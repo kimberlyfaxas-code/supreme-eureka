@@ -1576,13 +1576,20 @@ function FY27_onEdit_(e) {
   const now = new Date();
   const stamp = Utilities.formatDate(now, Session.getScriptTimeZone(), "MMM d h:mm a");
   const savedCol = hdr.indexOf("Saved?") + 1;
+  const amtCol = hdr.indexOf("Forecast $") + 1, wtdCol = hdr.indexOf("Weighted $") + 1;
+  const touched = FY27_CSM_INPUTS.filter(function (h) { const c = hdr.indexOf(h) + 1; return c >= c1 && c <= c2; });
   rowsVals.forEach(function (row, i) {
-    const rec = FY27_overrideRecFromCsmRow_(hdr, row);
+    const fx = FY27_csmEditEffects_(hdr, row, touched);
+    const rec = fx.rec;
     if (!rec["Line Key"]) return;
     rec["Updated By"] = who; rec["Updated At"] = now; rec["Status"] = "Saved - applies at the next refresh";
     const res = FY27_upsertOverride_(oh, store, rec);
     store = res.values;
-    sh.getRange(r1 + i, savedCol).setValue(res.action === "removed" ? "Cleared " + stamp : "Saved " + stamp + " (applies at next refresh)");
+    // show the effect on this row now: a Not Expected line reads $0 straight away; taking it back out puts its original amount back
+    if (fx.amount !== undefined && amtCol > 0) sh.getRange(r1 + i, amtCol).setValue(fx.amount);
+    if (fx.weighted !== undefined && wtdCol > 0) sh.getRange(r1 + i, wtdCol).setValue(fx.weighted);
+    const note = fx.ne ? " (line shows $0 now; totals update at next refresh)" : fx.weighted === "" ? " (amount restored; weighted $ updates at next refresh)" : " (applies at next refresh)";
+    sh.getRange(r1 + i, savedCol).setValue(res.action === "removed" ? "Cleared " + stamp : "Saved " + stamp + note);
   });
   if (lastOv > 1) ov.getRange(2, 1, lastOv - 1, oh.length).clearContent();
   if (store.length) ov.getRange(2, 1, store.length, oh.length).setValues(store);

@@ -154,6 +154,8 @@ assert.strictEqual(ovWrites[0][0][7], "Lost");
 assert.strictEqual(ovWrites[0][0][4], "", "unchanged amount is not an override");
 assert.strictEqual(ovWrites[0][0][5], "", "unchanged month is not an override");
 assert.strictEqual(ovWrites[0][0][10], "csm@example.com");
+assert.strictEqual(csm2.cells["2," + (hdr.indexOf("Forecast $") + 1)], 0, "a Not Expected line reads $0 on the tab straight away");
+assert.ok(/line shows \$0 now/.test(String(csm2.cells["2," + (hdr.indexOf("Saved?") + 1)])), "Saved? says so: " + csm2.cells["2," + (hdr.indexOf("Saved?") + 1)]);
 // editing a calculated column does nothing
 ovWrites.length = 0;
 api.FY27_onEdit_({ range: csm2.getRange(2, 2, 1, 1) });   // Account Name column

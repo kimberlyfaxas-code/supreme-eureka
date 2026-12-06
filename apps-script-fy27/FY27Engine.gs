@@ -2478,10 +2478,52 @@ function FY27_csmRows_(lines, overrideRows, status) {
     const calcStage = isNE ? (c.stage && c.stage !== "Not started" && c.stage !== "Not needed" ? c.stage : "") : c.stage;
     // an account Salesforce has no CSM for would otherwise show a blank CSM and never appear under anyone's filter: label it, and it sorts after the named CSMs (a Black-rated account has dropped us and normally has its CSM removed, so it gets its own label and the real gaps stand out)
     const row = FY27_CSM_COLUMNS.map(function (col) { return col[1] === "csm" && !L.csm ? (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") : val(L[col[1]]); });
-    const saved = status && status[L.key] ? (status[L.key] === "Applied" ? "Applied" : "Not applied") : "";
+    const when = FY27_stampText_(o["Updated At"]);
+    const saved = status && status[L.key] ? (status[L.key] === "Applied" ? "Applied" : "Not applied") + (when ? " (saved " + when + ")" : "") : "";
     return row.concat([FY27_str_(o["Comment"]), saved, (L.flags || []).join(" | "), L.key, c.month, c.amount, c.category, calcReason, calcStage],
       FY27_CSM_DETAIL.map(function (col) { return val(L[col[1]]); }));
   });
+}
+
+/** "Dec 6 2:48 PM" for a saved-at value (a Date from the sheet, or text), "" when blank. Dates are read in the script's time zone. */
+function FY27_stampText_(v) {
+  if (v === undefined || v === null || v === "") return "";
+  if (Object.prototype.toString.call(v) === "[object Date]") {
+    if (isNaN(v.getTime())) return "";
+    const mo = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][v.getMonth()];
+    const h = v.getHours(), m = v.getMinutes();
+    return mo + " " + v.getDate() + " " + (h % 12 === 0 ? 12 : h % 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM");
+  }
+  return FY27_str_(v);
+}
+
+/**
+ * What an edit on a CSM-tab row does on the tab itself, straight away, before the next refresh:
+ *  - the line is Not Expected (category picked, or a reason picked with no category change): Forecast $ and Weighted $ show $0 and no amount is saved
+ *    (the original stays in Calc: Amount); a typed amount is ignored because Not Expected wins
+ *  - the category / reason edit takes it back out of Not Expected and Forecast $ is still the $0 shown for it: the original amount is put back and
+ *    Weighted $ is blanked until the refresh
+ * `touched` = the names of the input columns the edit covered. Returns the record to save plus the cell values to write (undefined = leave as is).
+ */
+function FY27_csmEditEffects_(headers, row, touched) {
+  const g = function (n) { const i = headers.indexOf(n); return i < 0 ? "" : row[i]; };
+  const rec = FY27_overrideRecFromCsmRow_(headers, row);
+  const cat = FY27_str_(rec["Forecast Category"]), reason = FY27_str_(rec["Not Expected Reason"]);
+  const ne = cat === "Not Expected" || (cat === "" && reason !== "");
+  const fx = { rec: rec, ne: ne, amount: undefined, weighted: undefined };
+  const nonZero = function (v) { return FY27_str_(v) !== "" && Math.abs(FY27_num_(v)) > 0.005; };
+  if (ne) {
+    rec["Override Amount"] = "";
+    if (nonZero(g("Forecast $"))) fx.amount = 0;
+    if (nonZero(g("Weighted $"))) fx.weighted = 0;
+  } else if (touched.indexOf("Forecast $") < 0 && (touched.indexOf("Forecast Category") >= 0 || touched.indexOf("Not Expected Reason") >= 0) &&
+             FY27_str_(g("Forecast $")) !== "" && !nonZero(g("Forecast $")) && nonZero(g("Calc: Amount"))) {
+    rec["Override Amount"] = "";
+    fx.amount = FY27_num_(g("Calc: Amount"));
+    fx.weighted = "";
+  }
+  rec.empty = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment"].every(function (f) { return FY27_str_(rec[f]) === ""; });
+  return fx;
 }
 
 /** One CSM-tab row -> the record kept on the Overrides tab. */
@@ -2617,7 +2659,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

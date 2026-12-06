@@ -1808,4 +1808,46 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const r2 = run(t, [], [], [Object.assign({ "Line Key": key }, rec)]);
   assert.strictEqual(r2.lines[0].forecastAmount, 0, "and that saved reason is enough");
 }
+// 96. Instant effects of a CSM-tab edit (Not Expected reads $0 at once; leaving it restores the amount) and the Saved? column keeps when it was saved
+{
+  const hdr = E.FY27_csmHeaders_();
+  const mk = (over) => { const r = hdr.map(() => ""); const set = (n, v) => { r[hdr.indexOf(n)] = v; };
+    set("Line Key", "K|1"); set("Account Name", "A"); set("Forecast $", 199); set("Weighted $", 159); set("Calc: Amount", 199);
+    set("Forecast Category", "At Risk"); set("Calc: Category", "At Risk"); set("Forecast Month", "2027-01"); set("Calc: Month", "2027-01");
+    Object.keys(over || {}).forEach((k) => set(k, over[k])); return r; };
+  // category set to Not Expected: $0 now, and no amount is saved
+  let fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast Category": "Not Expected" }), ["Forecast Category"]);
+  assert.strictEqual(fx.ne, true); assert.strictEqual(fx.amount, 0); assert.strictEqual(fx.weighted, 0);
+  assert.strictEqual(fx.rec["Forecast Category"], "Not Expected"); assert.strictEqual(fx.rec["Override Amount"], "");
+  // a reason alone (category cell still the calculated one) is enough
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Not Expected Reason": "Lost" }), ["Not Expected Reason"]);
+  assert.strictEqual(fx.ne, true); assert.strictEqual(fx.amount, 0); assert.strictEqual(fx.rec["Not Expected Reason"], "Lost");
+  // a typed amount together with Not Expected is dropped (Not Expected wins)
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast Category": "Not Expected", "Forecast $": 500 }), ["Forecast Category", "Forecast $"]);
+  assert.strictEqual(fx.rec["Override Amount"], ""); assert.strictEqual(fx.amount, 0);
+  // already $0 and Not Expected: nothing to rewrite
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast Category": "Not Expected", "Forecast $": 0, "Weighted $": 0 }), ["Comment"]);
+  assert.strictEqual(fx.amount, undefined); assert.strictEqual(fx.weighted, undefined);
+  // switching back to Expected while the cell still shows the $0: the original amount returns and is not saved as a $0 override
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast Category": "Expected", "Forecast $": 0, "Weighted $": 0 }), ["Forecast Category"]);
+  assert.strictEqual(fx.ne, false); assert.strictEqual(fx.amount, 199); assert.strictEqual(fx.weighted, ""); assert.strictEqual(fx.rec["Override Amount"], "");
+  assert.strictEqual(fx.rec["Forecast Category"], "Expected");
+  // but an amount the CSM typed in the same edit is respected
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast Category": "Expected", "Forecast $": 0 }), ["Forecast Category", "Forecast $"]);
+  assert.strictEqual(fx.amount, undefined); assert.strictEqual(fx.rec["Override Amount"], 0);
+  // a comment-only edit on a line the engine already set Not Expected at $0 changes nothing
+  fx = E.FY27_csmEditEffects_(hdr, mk({ "Forecast $": 0, "Weighted $": 0, "Calc: Amount": 0, "Calc: Category": "Not Expected", "Forecast Category": "Not Expected", "Comment": "x" }), ["Comment"]);
+  assert.strictEqual(fx.amount, undefined); assert.strictEqual(fx.rec.Comment, "x");
+  // Saved? shows when the change was saved, after a refresh too
+  const d = new Date(2026, 11, 6, 14, 48);
+  assert.strictEqual(E.FY27_stampText_(d), "Dec 6 2:48 PM");
+  assert.strictEqual(E.FY27_stampText_(new Date(2026, 11, 6, 0, 5)), "Dec 6 12:05 AM");
+  assert.strictEqual(E.FY27_stampText_(""), "");
+  const t = [tab({ "FULL ID": "0014u000025STAMP01", "Baseline Amount - Tableau": "3000" })];
+  const r = run(t, [], []);
+  const key = r.lines[0].key;
+  const row = E.FY27_csmRows_(r.lines, [{ "Line Key": key, "Updated At": d }], { [key]: "Applied" })[0];
+  assert.strictEqual(row[hdr.indexOf("Saved?")], "Applied (saved Dec 6 2:48 PM)");
+  assert.strictEqual(E.FY27_csmRows_(r.lines, [], { [key]: "Applied" })[0][hdr.indexOf("Saved?")], "Applied");
+}
 console.log("all engine tests passed");
