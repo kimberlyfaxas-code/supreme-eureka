@@ -1850,4 +1850,30 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(row[hdr.indexOf("Saved?")], "Applied (saved Dec 6 2:48 PM)");
   assert.strictEqual(E.FY27_csmRows_(r.lines, [], { [key]: "Applied" })[0][hdr.indexOf("Saved?")], "Applied");
 }
+// 97. Adjustment lines are split off the CSM tab but stay in the result (so every total still counts them)
+{
+  const t = [
+    tab({ "FULL ID": "0014u000025ADJ0001", "Billing ID": "001ADJ1", "Baseline Amount - Tableau": "-700", "Adjustment (true/false)": "TRUE" }),
+    tab({ "FULL ID": "0014u000025ADJ0002", "Billing ID": "001ADJ2", "Baseline Amount - Tableau": "400", "Adjustment (true/false)": "TRUE" }),
+    tab({ "FULL ID": "0014u000025ADJ0003", "Billing ID": "001ADJ3", "Baseline Amount - Tableau": "5000" })
+  ];
+  const r = run(t, [], []);
+  const sp = E.FY27_splitAdjustmentLines_(r.lines, [], false);
+  assert.strictEqual(sp.adj.length, 2, "negative and positive adjustment lines are split off");
+  assert.strictEqual(sp.csm.length, 1);
+  assert.strictEqual(sp.csm[0].baselineAmount, 5000);
+  assert.strictEqual(sp.csm.length + sp.adj.length, r.lines.length, "nothing is dropped from the engine result");
+  assert.strictEqual(r.stats.baseline.tableau, 4700, "the adjustments still count in the baseline");
+  assert.strictEqual(E.FY27_splitAdjustmentLines_(r.lines, [], true).adj.length, 0);
+  // a saved change on an adjustment line keeps it on the CSM tab
+  const keyAdj = sp.adj[0].key;
+  const kept = E.FY27_splitAdjustmentLines_(r.lines, [{ "Line Key": keyAdj }], false);
+  assert.strictEqual(kept.adj.length, 1); assert.ok(kept.csm.some((l) => l.key === keyAdj));
+  // the tab rows
+  const a = E.FY27_adjustmentRows_(sp.adj);
+  assert.strictEqual(a.rows.length, 2); assert.strictEqual(a.total, -300);
+  const types = a.rows.map((x) => x[a.header.indexOf("Type")]).sort();
+  assert.ok(/^Negative adjustment/.test(types[0]) || /^Negative adjustment/.test(types[1]), types.join(" / "));
+  assert.ok(types.some((x) => /^Positive/.test(x)), types.join(" / "));
+}
 console.log("all engine tests passed");

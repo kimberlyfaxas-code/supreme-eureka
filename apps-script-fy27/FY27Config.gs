@@ -36,6 +36,7 @@ const FY27_CFG = {
     REVIEW: "Forecast Review",
     RAW_HISTORY_PREFIX: "Flex Hierarchy Crosstab",   // raw Tableau crosstab 2024-2026 (account, group, product, booking type, CSM, month, sales)
     CSM: "CSM Forecast",              // the working tab for CSMs: filter to your accounts, edit the yellow cells
+    ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",
     BT_BEGINNING: "2026 Beginning Forecast Reference",
@@ -270,6 +271,10 @@ const FY27_CFG = {
   // Summary page: predicted retention under each model, next to actual retention history. Re-runs the engine a few times (a bit slower).
   // The "Forecast Detail" tab (one row per OTC cohort / baseline line, for tracing) is about 60% of the cells the Forecast tabs write (about 28 seconds) and nothing reads it.
   // false = skip it; an existing tab is cleared down to a one-line note so a stale copy is never mistaken for current numbers. Set true to write it again.
+  // Adjustment lines (negative baseline rows, positive rows Tableau flags as adjustments, and extra-student adjustments derived from OTC) are $0 and need no decision, so they
+  // are listed on the Adjustment Lines tab instead of the CSM tab (about a quarter of the rows, and the CSM tab write is the slowest tab). They still count in the baseline,
+  // the Forecast tab, the bridge and retention. true = show them on the CSM tab as before. A line that already has a saved change always stays on the CSM tab.
+  CSM_SHOW_ADJUSTMENTS: false,
   WRITE_DETAIL_TAB: false,
   RETENTION_MODELS: true,
 

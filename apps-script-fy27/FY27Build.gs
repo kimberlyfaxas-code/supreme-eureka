@@ -205,7 +205,9 @@ function FY27_runOnce_() {
     T.mark("review tabs");
     try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     T.mark("dashboard");
-    FY27_writeCsmSheet_(ss, result.lines, ov.rows, result.stats.overrideStatus);
+    const split = FY27_splitAdjustmentLines_(result.lines, ov.rows, cfg.CSM_SHOW_ADJUSTMENTS);
+    FY27_writeCsmSheet_(ss, split.csm, ov.rows, result.stats.overrideStatus);
+    FY27_writeAdjustmentLines_(ss, split.adj);
     T.mark("CSM tab");
     FY27_writeOverrideStatus_(ovSheet, result.stats.overrideStatus);
     FY27_writeManualStatus_(manualSheet, result.stats.manualResults);
@@ -1509,6 +1511,34 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   note("Full ID", "Copy this into the Manual Add-Ons or Account Merges tab.");
   note("Booking Type", "What kind of line this is: Renewal (baseline-backed), Rebooking (cohort code present), Roster Chasing (extra predicted cohort), New sale...");
   note("Saved?", "Shows when your last change was saved. Orange cells are the ones you changed.");
+  return sh;
+}
+
+/** Read-only list of the adjustment lines that are left off the CSM tab (they are $0 and still counted in the baseline, Forecast tab, bridge and retention). */
+function FY27_writeAdjustmentLines_(ss, lines) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.ADJUSTMENT_LINES) || ss.insertSheet(cfg.SHEETS.ADJUSTMENT_LINES);
+  const existingFilter = sh.getFilter();
+  if (existingFilter) existingFilter.remove();
+  FY27_clearSheet_(sh, true);
+  const a = FY27_adjustmentRows_(lines);
+  if (!lines.length) {
+    sh.getRange(1, 1).setValue(cfg.CSM_SHOW_ADJUSTMENTS ? "Adjustment lines are shown on the CSM tab (CSM_SHOW_ADJUSTMENTS is true in FY27Config.gs)." : "No adjustment lines in this refresh.");
+    return sh;
+  }
+  const colOf = function (h) { return a.header.indexOf(h) + 1; };
+  const out = [a.header];
+  a.rows.forEach(function (r) { const x = r.slice(); const mc = colOf("Baseline Month") - 1; x[mc] = x[mc] ? FY27_monthToDate_(FY27_monthKey_(x[mc])) : ""; out.push(x); });
+  sh.getRange(1, 1, out.length, a.header.length).setValues(out);
+  sh.setFrozenRows(1); sh.setFrozenColumns(2);
+  sh.getRange(1, 1, 1, a.header.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
+  FY27_formatColumns_(sh, 2, a.rows.length, [[colOf("Baseline Month"), "mmm-yy"], [colOf("Baseline $"), "$#,##0"]]);
+  const widths = { "CSM": 110, "Account Name": 220, "Product Group": 110, "Product Name": 160, "Baseline Month": 70, "Baseline $": 80, "Type": 230, "Why (flags)": 420, "Rating": 60, "Full ID": 150, "Student Org ID": 150, "Line Key": 60 };
+  FY27_setWidths_(sh, a.header.map(function (h) { return widths[h] || 90; }));
+  sh.getRange(1, 1, out.length, a.header.length).createFilter();
+  sh.hideColumns(colOf("Line Key"));
+  FY27_protectCalc_(sh, []);
+  sh.getRange(1, colOf("Baseline $")).setNote("These " + a.rows.length + " lines total $" + Math.round(a.total).toLocaleString() + " of baseline. They are counted in the baseline, the Forecast tab, the Dashboard bridge and retention, and forecast at $0. This tab is a list only; to treat one as a real booking, add it on Manual Add-Ons.");
   return sh;
 }
 

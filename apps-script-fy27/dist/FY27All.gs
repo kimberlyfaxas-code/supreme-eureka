@@ -41,6 +41,7 @@ const FY27_CFG = {
     REVIEW: "Forecast Review",
     RAW_HISTORY_PREFIX: "Flex Hierarchy Crosstab",   // raw Tableau crosstab 2024-2026 (account, group, product, booking type, CSM, month, sales)
     CSM: "CSM Forecast",              // the working tab for CSMs: filter to your accounts, edit the yellow cells
+    ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",
     BT_BEGINNING: "2026 Beginning Forecast Reference",
@@ -275,6 +276,10 @@ const FY27_CFG = {
   // Summary page: predicted retention under each model, next to actual retention history. Re-runs the engine a few times (a bit slower).
   // The "Forecast Detail" tab (one row per OTC cohort / baseline line, for tracing) is about 60% of the cells the Forecast tabs write (about 28 seconds) and nothing reads it.
   // false = skip it; an existing tab is cleared down to a one-line note so a stale copy is never mistaken for current numbers. Set true to write it again.
+  // Adjustment lines (negative baseline rows, positive rows Tableau flags as adjustments, and extra-student adjustments derived from OTC) are $0 and need no decision, so they
+  // are listed on the Adjustment Lines tab instead of the CSM tab (about a quarter of the rows, and the CSM tab write is the slowest tab). They still count in the baseline,
+  // the Forecast tab, the bridge and retention. true = show them on the CSM tab as before. A line that already has a saved change always stays on the CSM tab.
+  CSM_SHOW_ADJUSTMENTS: false,
   WRITE_DETAIL_TAB: false,
   RETENTION_MODELS: true,
 
@@ -2790,6 +2795,48 @@ function FY27_csmRows_(lines, overrideRows, status) {
   });
 }
 
+/**
+ * Lines the engine itself sets to Not Expected as an ADJUSTMENT (a negative baseline row, a positive row Tableau flags as an adjustment, or one derived from OTC as extra
+ * students) are baseline noise: $0 forecast, nothing for a CSM to decide. They stay in the engine result, so the baseline, the Forecast tab, the bridge, the retention
+ * and every total still count them; only the CSM tab leaves them out and the "Adjustment Lines" tab lists them. A line stays on the CSM tab when showAll is set,
+ * or when someone has already saved a change on it (so a saved change stays visible).
+ */
+function FY27_splitAdjustmentLines_(lines, overrideRows, showAll) {
+  const hasOv = {};
+  (overrideRows || []).forEach(function (r) { const k = FY27_str_(r["Line Key"]); if (k) hasOv[k] = true; });
+  const out = { csm: [], adj: [] };
+  (lines || []).forEach(function (L) {
+    const c = L.calc || { category: L.expectation, reason: L.reason };
+    const isAdj = !showAll && c.category === "Not Expected" && /Adjustment/.test(FY27_str_(c.reason)) && !hasOv[L.key];
+    (isAdj ? out.adj : out.csm).push(L);
+  });
+  return out;
+}
+
+const FY27_ADJ_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Baseline Month", "baselineMonth", "month"],
+  ["Baseline $", "baselineAmount", "money"], ["Type", "type"], ["Why (flags)", "why"], ["Rating", "rating"], ["Full ID", "fullId"], ["Student Org ID", "studentOrgId"], ["Line Key", "key"]];
+
+/** Rows of the Adjustment Lines tab (header first), sorted CSM > account > month like the CSM tab. */
+function FY27_adjustmentRows_(lines) {
+  const typeOf = function (L) {
+    const f = (L.flags || []).join(" | ");
+    if (FY27_num_(L.baselineAmount) < 0 || /Negative adjustment/.test(f)) return "Negative adjustment";
+    if (/Adjustment \(derived\)/.test(f)) return "Positive - extra students (derived from OTC)";
+    return "Positive - flagged as an adjustment in Tableau";
+  };
+  const sorted = (lines || []).slice().sort(function (a, b) {
+    return ((a.csm ? 0 : 1) - (b.csm ? 0 : 1)) || (a.csm < b.csm ? -1 : a.csm > b.csm ? 1 : 0) || (a.accountName < b.accountName ? -1 : a.accountName > b.accountName ? 1 : 0) ||
+      (a.baselineMonth < b.baselineMonth ? -1 : a.baselineMonth > b.baselineMonth ? 1 : 0) || (a.forecastMonth < b.forecastMonth ? -1 : a.forecastMonth > b.forecastMonth ? 1 : 0);
+  });
+  const val = function (v) { return v === undefined || v === null ? "" : v; };
+  const rows = sorted.map(function (L) {
+    const v = Object.assign({}, L, { type: typeOf(L), why: (L.flags || []).join(" | "), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") });
+    return FY27_ADJ_COLUMNS.map(function (c) { return val(v[c[1]]); });
+  });
+  return { header: FY27_ADJ_COLUMNS.map(function (c) { return c[0]; }), rows: rows,
+           total: sorted.reduce(function (t, L) { return t + FY27_num_(L.baselineAmount); }, 0) };
+}
+
 /** "Dec 6 2:48 PM" for a saved-at value (a Date from the sheet, or text), "" when blank. Dates are read in the script's time zone. */
 function FY27_stampText_(v) {
   if (v === undefined || v === null || v === "") return "";
@@ -2933,6 +2980,9 @@ function FY27_readmeLines_(cfg) {
     ["NEW ACCOUNTS (no " + (cfg.FORECAST_YEAR - 1) + " bookings)"],
     ["A client with signed cohorts in OTC but no bookings last year still shows up, owned by its Salesforce CSM, at $0 (Not Expected) with the OTC value in the Why column. Type the amount in Forecast $ to turn it on."],
     [""],
+    ["ADJUSTMENT LINES"],
+    ["Negative baseline rows, positive rows Tableau flags as adjustments, and extra-student adjustments derived from OTC are $0 and need no decision, so they are not on the CSM tab. They are listed on the '" + cfg.SHEETS.ADJUSTMENT_LINES + "' tab (read only) and still count in the baseline, the Forecast tab, the Dashboard bridge and retention. To treat one as a real booking, add it on the '" + cfg.SHEETS.MANUAL + "' tab. A line that already has a saved change stays on the CSM tab. Set CSM_SHOW_ADJUSTMENTS to true in FY27Config.gs to show them on the CSM tab again."],
+    [""],
     ["iHP ACCOUNTS"],
     ["iHP lines for accounts that are not on the active iHP list (tab '" + cfg.SHEETS.IHP_ACTIVE + "') are ignored completely - they do not appear here. If a CSM expects one, add it on the '" + cfg.SHEETS.MANUAL + "' tab."],
     [""],
@@ -2964,7 +3014,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_stampText_: FY27_stampText_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
@@ -3177,7 +3227,9 @@ function FY27_runOnce_() {
     T.mark("review tabs");
     try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     T.mark("dashboard");
-    FY27_writeCsmSheet_(ss, result.lines, ov.rows, result.stats.overrideStatus);
+    const split = FY27_splitAdjustmentLines_(result.lines, ov.rows, cfg.CSM_SHOW_ADJUSTMENTS);
+    FY27_writeCsmSheet_(ss, split.csm, ov.rows, result.stats.overrideStatus);
+    FY27_writeAdjustmentLines_(ss, split.adj);
     T.mark("CSM tab");
     FY27_writeOverrideStatus_(ovSheet, result.stats.overrideStatus);
     FY27_writeManualStatus_(manualSheet, result.stats.manualResults);
@@ -4481,6 +4533,34 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   note("Full ID", "Copy this into the Manual Add-Ons or Account Merges tab.");
   note("Booking Type", "What kind of line this is: Renewal (baseline-backed), Rebooking (cohort code present), Roster Chasing (extra predicted cohort), New sale...");
   note("Saved?", "Shows when your last change was saved. Orange cells are the ones you changed.");
+  return sh;
+}
+
+/** Read-only list of the adjustment lines that are left off the CSM tab (they are $0 and still counted in the baseline, Forecast tab, bridge and retention). */
+function FY27_writeAdjustmentLines_(ss, lines) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.ADJUSTMENT_LINES) || ss.insertSheet(cfg.SHEETS.ADJUSTMENT_LINES);
+  const existingFilter = sh.getFilter();
+  if (existingFilter) existingFilter.remove();
+  FY27_clearSheet_(sh, true);
+  const a = FY27_adjustmentRows_(lines);
+  if (!lines.length) {
+    sh.getRange(1, 1).setValue(cfg.CSM_SHOW_ADJUSTMENTS ? "Adjustment lines are shown on the CSM tab (CSM_SHOW_ADJUSTMENTS is true in FY27Config.gs)." : "No adjustment lines in this refresh.");
+    return sh;
+  }
+  const colOf = function (h) { return a.header.indexOf(h) + 1; };
+  const out = [a.header];
+  a.rows.forEach(function (r) { const x = r.slice(); const mc = colOf("Baseline Month") - 1; x[mc] = x[mc] ? FY27_monthToDate_(FY27_monthKey_(x[mc])) : ""; out.push(x); });
+  sh.getRange(1, 1, out.length, a.header.length).setValues(out);
+  sh.setFrozenRows(1); sh.setFrozenColumns(2);
+  sh.getRange(1, 1, 1, a.header.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
+  FY27_formatColumns_(sh, 2, a.rows.length, [[colOf("Baseline Month"), "mmm-yy"], [colOf("Baseline $"), "$#,##0"]]);
+  const widths = { "CSM": 110, "Account Name": 220, "Product Group": 110, "Product Name": 160, "Baseline Month": 70, "Baseline $": 80, "Type": 230, "Why (flags)": 420, "Rating": 60, "Full ID": 150, "Student Org ID": 150, "Line Key": 60 };
+  FY27_setWidths_(sh, a.header.map(function (h) { return widths[h] || 90; }));
+  sh.getRange(1, 1, out.length, a.header.length).createFilter();
+  sh.hideColumns(colOf("Line Key"));
+  FY27_protectCalc_(sh, []);
+  sh.getRange(1, colOf("Baseline $")).setNote("These " + a.rows.length + " lines total $" + Math.round(a.total).toLocaleString() + " of baseline. They are counted in the baseline, the Forecast tab, the Dashboard bridge and retention, and forecast at $0. This tab is a list only; to treat one as a real booking, add it on Manual Add-Ons.");
   return sh;
 }
 
