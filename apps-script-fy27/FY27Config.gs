@@ -133,9 +133,9 @@ const FY27_CFG = {
   // smaller than LIKELY_ADJ_FRACTION x the median of the same account + product's other bookings AND it falls in
   // a month that is not one of that product's normal booking months (months OTC cohorts start, or where
   // normal-sized Tableau bookings land). Needs at least LIKELY_ADJ_MIN_OTHERS other bookings to compare with.
-  // A positive line bigger than this is never taken as a likely adjustment (extra students are small): it stays in the forecast as a normal booking with a "check it" note.
+  // A positive line bigger than this is never taken as a likely adjustment (extra students are small; iHuman lines can be very small, so this is kept low): it stays in the forecast as a normal booking with a "check it" note.
   // In the Dec 5 data the likely test caught lines up to $15,840; 0 = no limit.
-  LIKELY_ADJ_MAX_AMOUNT: 5000,
+  LIKELY_ADJ_MAX_AMOUNT: 2500,
   LIKELY_ADJ_FRACTION: 0.25,
   LIKELY_ADJ_MIN_OTHERS: 2,
 
