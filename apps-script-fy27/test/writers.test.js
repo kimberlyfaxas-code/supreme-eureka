@@ -132,6 +132,7 @@ api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
   const psf = ((ps && ps.formulas) || []).reduce((a, r) => a.concat(r), []).concat(((ps && ps.formulaLog) || []).map((x) => x[2])).filter((f) => typeof f === "string" && f[0] === "=");
   if (process.env.DUMP_PS) console.log(pr.rows.length, psf.length, psf.slice(0, 3).concat(psf.filter((f) => /UNIQUE/.test(f)).slice(1, 3), psf.filter((f) => /COUNTIFS/.test(f)).slice(2, 4), psf.filter((f) => /QUERY/.test(f))).join("\n"));
   if (pr.rows.length) {
+    assert.ok(((ps && ps.formulas) || []).every((row) => row.every((f) => typeof f === "string" && f[0] === "=")), "setFormulas gets only formulas (a text label there becomes #ERROR! / #NAME?)");
     assert.ok(psf.length > 40, "summary is formulas (" + psf.length + ")");
     assert.ok(psf.every((f) => !/#REF|undefined|NaN/.test(f)), "no broken pieces in the summary formulas");
     assert.ok(psf.some((f) => /UNIQUE\(FILTER/.test(f)), "accounts are counted distinct");

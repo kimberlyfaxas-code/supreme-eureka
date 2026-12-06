@@ -4191,12 +4191,15 @@ function FY27_writePendingSummary_(ss, lines) {
     const first = r, n = c[2].length, col = range(c[1]);
     const out = c[2].map(function (label, i) {
       const row = first + i, crit = "IF($A" + row + "=\"(blank)\",\"\",$A" + row + ")";
-      return [label, "=COUNTIFS(" + col + "," + crit + "," + sumCrit + ")", accountsOf(col + "=" + crit),
+      return ["=COUNTIFS(" + col + "," + crit + "," + sumCrit + ")", accountsOf(col + "=" + crit),
               "=SUMIFS(" + FULL + "," + col + "," + crit + "," + sumCrit + ")", "=SUMIFS(" + WTD + "," + col + "," + crit + "," + sumCrit + ")"];
     });
-    sh.getRange(first, 1, n, 5).setFormulas(out);
     const tot = first + n;
-    sh.getRange(tot, 1, 1, 5).setFormulas([["Total", "=SUM(B" + first + ":B" + (tot - 1) + ")", "=$B$6", "=SUM(D" + first + ":D" + (tot - 1) + ")", "=SUM(E" + first + ":E" + (tot - 1) + ")"]]).setFontWeight("bold");
+    sh.getRange(first, 1, n + 1, 1).setNumberFormat("@");                                      // labels are text (setFormulas would read "1-3 months" or "Q1 2027" as a formula)
+    sh.getRange(first, 1, n + 1, 1).setValues(c[2].map(function (l) { return [l]; }).concat([["Total"]]));
+    sh.getRange(first, 2, n, 4).setFormulas(out);
+    sh.getRange(tot, 2, 1, 4).setFormulas([["=SUM(B" + first + ":B" + (tot - 1) + ")", "=$B$6", "=SUM(D" + first + ":D" + (tot - 1) + ")", "=SUM(E" + first + ":E" + (tot - 1) + ")"]]);
+    sh.getRange(tot, 1, 1, 5).setFontWeight("bold");
     sh.getRange(tot, 3).setNote("Distinct accounts overall. An account with several product groups or CSMs is counted in each row, so the rows can add to more than this.");
     whole.push(FY27_a1_(first, 2) + ":" + FY27_a1_(tot, 3)); money.push(FY27_a1_(first, 4) + ":" + FY27_a1_(tot, 5));
     r = tot + 2;
