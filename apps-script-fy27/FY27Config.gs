@@ -36,6 +36,7 @@ const FY27_CFG = {
     REVIEW: "Forecast Review",
     RAW_HISTORY_PREFIX: "Flex Hierarchy Crosstab",   // raw Tableau crosstab 2024-2026 (account, group, product, booking type, CSM, month, sales)
     CSM: "CSM Forecast",              // the working tab for CSMs: filter to your accounts, edit the yellow cells
+    PENDING_CONTRACTS: "Pending Contracts",   // read-only list of every Pending Contract line (feeds the Dashboard pending block)
     ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",

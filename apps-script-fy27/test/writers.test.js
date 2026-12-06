@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -121,6 +121,11 @@ api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
   const ash = api.FY27_writeAdjustmentLines_(ss, sp.adj);
   assert.ok(ash, "adjustment tab written");
   api.FY27_writeAdjustmentLines_(ss, []);   // nothing to list: a one-line note, no error
+  // pending contracts tab
+  const pr = api.FY27_pendingRows_(res.lines);
+  assert.ok(pr.rows.length > 0 || res.lines.every((l) => l.expectation !== "Pending Contract"));
+  assert.ok(api.FY27_writePendingContracts_(ss, res.lines), "pending tab written");
+  api.FY27_writePendingContracts_(ss, []);   // none: a one-line note, no error
 }
 const csm = sheets[CFG.SHEETS.CSM];
 assert.ok(csm.validationsCleared >= 1 && csm.notesCleared >= 1, "stale dropdowns and notes from an older layout are cleared before writing");
@@ -253,8 +258,9 @@ assert.strictEqual(ovWrites.length, 0);
   const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");
   assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D/.test(fx), "bridge amounts are SUMIFS over Bridge Data");
   assert.ok(/QUERY\(/.test(fx) && /Lost logos/.test(fx), "lost logos list is a QUERY");
+  assert.ok(/'Pending Contracts'!\$E:\$E/.test(fx) && /'Pending Contracts'!\$I:\$I/.test(fx), "the pending block and KPIs read the Pending Contracts tab");
   (d.formulaLog || []).map((x) => x[2]).filter((f) => /QUERY\(/.test(f)).forEach((f) => {
-    const rng = /Bridge Data'!\$A:\$([A-Z])/.exec(f);
+    const rng = /(?:Bridge Data|Pending Contracts)'!\$A:\$([A-Z])/.exec(f);
     const cols = (/\\?"select ([^"]*?) where/.exec(f) || [, ""])[1].match(/\b[A-Z]\b/g) || [];
     assert.ok(rng && cols.every((c) => c <= rng[1]), "QUERY range covers every column it selects: " + f.slice(0, 60));
   });

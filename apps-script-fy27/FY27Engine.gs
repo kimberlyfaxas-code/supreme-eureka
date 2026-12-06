@@ -2535,6 +2535,36 @@ function FY27_adjustmentRows_(lines) {
            total: sorted.reduce(function (t, L) { return t + FY27_num_(L.baselineAmount); }, 0) };
 }
 
+const FY27_PENDING_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Forecast Month", "forecastMonth", "month"],
+  ["Contract End", "contractEnd", "month"], ["Rating", "rating"], ["Why pending", "why"], ["Forecast $ (full)", "forecastAmount", "money"], ["Weight", "weight", "pct"],
+  ["Weighted $", "weightedAmount", "money"], ["Baseline $", "baselineAmount", "money"], ["Baseline Month", "baselineMonth", "month"], ["Weight Basis", "segment"],
+  ["Full ID", "fullId"], ["Line Key", "key"]];
+
+/** Rows of the Pending Contracts tab (header first): every Pending Contract line (contract ended, or no contract in OTC), sorted CSM > account > month. */
+function FY27_pendingRows_(lines) {
+  const pend = (lines || []).filter(function (L) { return L.expectation === "Pending Contract"; });
+  const sorted = pend.slice().sort(function (a, b) {
+    return ((a.csm ? 0 : 1) - (b.csm ? 0 : 1)) || (a.csm < b.csm ? -1 : a.csm > b.csm ? 1 : 0) || (a.accountName < b.accountName ? -1 : a.accountName > b.accountName ? 1 : 0) ||
+      (a.forecastMonth < b.forecastMonth ? -1 : a.forecastMonth > b.forecastMonth ? 1 : 0);
+  });
+  const val = function (v) { return v === undefined || v === null ? "" : v; };
+  const whyOf = function (L) {
+    if (L.contractEnd) {
+      const n = L.forecastMonth ? FY27_monthDiff_(L.forecastMonth, L.contractEnd) : 0;
+      return "Contract ended " + L.contractEnd + (n > 0 ? " (" + n + " month" + (n === 1 ? "" : "s") + " before the forecast month)" : "");
+    }
+    return "No contract end date in OTC (or set to Pending by a CSM)";
+  };
+  const rows = sorted.map(function (L) {
+    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") });
+    return FY27_PENDING_COLUMNS.map(function (c) { return val(v[c[1]]); });
+  });
+  const full = sorted.reduce(function (t, L) { return t + FY27_num_(L.forecastAmount); }, 0);
+  const wtd = sorted.reduce(function (t, L) { return t + FY27_num_(L.weightedAmount); }, 0);
+  const accts = {}; sorted.forEach(function (L) { accts[L.fullId || L.accountName] = true; });
+  return { header: FY27_PENDING_COLUMNS.map(function (c) { return c[0]; }), rows: rows, full: full, weighted: wtd, accounts: Object.keys(accts).length };
+}
+
 /** "Dec 6 2:48 PM" for a saved-at value (a Date from the sheet, or text), "" when blank. Dates are read in the script's time zone. */
 function FY27_stampText_(v) {
   if (v === undefined || v === null || v === "") return "";
@@ -2712,7 +2742,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }

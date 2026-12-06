@@ -1889,4 +1889,24 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(big.flags.some((f) => /too large to be one/.test(f)), big.flags.join(" | "));
   assert.strictEqual(small.reason, "Adjustment", "a small odd line is still a likely adjustment");
 }
+// 99. Pending Contracts tab rows: only Pending lines, with why, totals and the account count
+{
+  const t = [
+    tab({ "FULL ID": "0014u000025PND0001", "Billing ID": "001PND1", "Baseline Amount - Tableau": "1000", "Rating": "Yellow" }),
+    tab({ "FULL ID": "0014u000025PND0002", "Billing ID": "001PND2", "Baseline Amount - Tableau": "2000", "Rating": "Green" })
+  ];
+  const o = [otc({ "Full ID": "0014u000025PND0002", "Contract Start Date": "2024-01-01", "Contract End Date": "2026-06-30", "order_estimated_start_date": "2027-02-01" })];
+  const r = run(t, o, []);
+  const pend = r.lines.filter((l) => l.expectation === "Pending Contract");
+  const a = E.FY27_pendingRows_(r.lines);
+  assert.strictEqual(a.rows.length, pend.length, "one row per pending line");
+  assert.ok(a.rows.length >= 1);
+  assert.strictEqual(a.header.length, E.FY27_PENDING_COLUMNS.length);
+  assert.ok(Math.abs(a.full - pend.reduce((s, l) => s + l.forecastAmount, 0)) < 0.01);
+  assert.ok(Math.abs(a.weighted - pend.reduce((s, l) => s + l.weightedAmount, 0)) < 0.01);
+  assert.strictEqual(a.accounts, new Set(pend.map((l) => l.fullId)).size);
+  const why = a.rows.map((x) => x[a.header.indexOf("Why pending")]);
+  assert.ok(why.every((w) => /^Contract ended|^No contract end date/.test(w)), why.join(" / "));
+  assert.deepStrictEqual(E.FY27_pendingRows_([]).rows, []);
+}
 console.log("all engine tests passed");
