@@ -1876,4 +1876,17 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(/^Negative adjustment/.test(types[0]) || /^Negative adjustment/.test(types[1]), types.join(" / "));
   assert.ok(types.some((x) => /^Positive/.test(x)), types.join(" / "));
 }
+// 98. A big positive line is never taken as a "likely adjustment"; a small one still is
+{
+  const mk = (id, month, amt) => tab({ "FULL ID": "0014u000025LKY0001", "Billing ID": "001LKY" + id, "Baseline Booking Month - Tableau": month, "Forecast Month - Tableau": month.replace("2026", "2027"), "Baseline Amount - Tableau": String(amt) });
+  const t = [mk("1", "2/1/2026", 60000), mk("2", "8/1/2026", 66000), mk("3", "3/1/2026", 9000), mk("4", "5/1/2026", 400)];
+  const r = run(t, [], []);
+  const by = (a) => r.lines.find((l) => l.baselineAmount === a);
+  const big = by(9000), small = by(400);
+  assert.ok(big && small, "lines found");
+  assert.notStrictEqual(big.reason, "Adjustment", "a $9,000 line is a real booking, not an adjustment");
+  assert.ok(big.forecastAmount > 0);
+  assert.ok(big.flags.some((f) => /too large to be one/.test(f)), big.flags.join(" | "));
+  assert.strictEqual(small.reason, "Adjustment", "a small odd line is still a likely adjustment");
+}
 console.log("all engine tests passed");

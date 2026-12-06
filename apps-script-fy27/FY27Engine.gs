@@ -1392,6 +1392,7 @@ function FY27_buildForecast(input, cfg) {
     const cr0 = creditFor(b.fullId, b.group, b.fcMonth, b);
     L.credit = cr0.credit; L.creditBasis = cr0.basis;
     baseFlags.forEach(function (f) { L.flags.push(f); });
+    if (b.adjNote) L.flags.push(b.adjNote);
 
     // why is there no cohort?
     if (otcDiffers && !b.isBOS && !b.isAdj) {
@@ -2206,6 +2207,12 @@ function FY27_flagLikelyAdjustments_(base, otcAll, baseYear, cfg) {
       const months = Object.assign({}, normal);
       others.forEach(function (x) { if (x.baseAmt >= med * 0.5) months[x.baseMonth.slice(5, 7)] = true; });
       if (r.baseAmt < med * cfg.LIKELY_ADJ_FRACTION && !months[r.baseMonth.slice(5, 7)]) {
+        // adjustments (extra students) are small: a big line that merely looks odd is a real booking, kept in the forecast and noted for review
+        if (cfg.LIKELY_ADJ_MAX_AMOUNT > 0 && r.baseAmt > cfg.LIKELY_ADJ_MAX_AMOUNT) {
+          r.adjNote = "Looks like an adjustment (small next to this product's usual bookings, median $" + Math.round(med).toLocaleString() + ", and not in its normal booking months), but $" +
+            Math.round(r.baseAmt).toLocaleString() + " is too large to be one (over $" + cfg.LIKELY_ADJ_MAX_AMOUNT.toLocaleString() + "): kept in the forecast, check it";
+          return;
+        }
         r.isAdj = true;
         r.adjReason = "Adjustment (likely): $" + Math.round(r.baseAmt).toLocaleString() + " booked " + r.baseMonth +
           " is much smaller than this product's usual bookings (median $" + Math.round(med).toLocaleString() +
@@ -2511,7 +2518,8 @@ function FY27_adjustmentRows_(lines) {
   const typeOf = function (L) {
     const f = (L.flags || []).join(" | ");
     if (FY27_num_(L.baselineAmount) < 0 || /Negative adjustment/.test(f)) return "Negative adjustment";
-    if (/Adjustment \(derived\)/.test(f)) return "Positive - extra students (derived from OTC)";
+    if (/Adjustment \(derived\)/.test(f)) return "Positive - extra students (matched to OTC)";
+    if (/Adjustment \(likely\)/.test(f)) return "Positive - likely adjustment (engine guess: small for this product)";
     return "Positive - flagged as an adjustment in Tableau";
   };
   const sorted = (lines || []).slice().sort(function (a, b) {
