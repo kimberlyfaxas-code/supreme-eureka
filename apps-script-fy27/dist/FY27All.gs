@@ -41,6 +41,7 @@ const FY27_CFG = {
     REVIEW: "Forecast Review",
     RAW_HISTORY_PREFIX: "Flex Hierarchy Crosstab",   // raw Tableau crosstab 2024-2026 (account, group, product, booking type, CSM, month, sales)
     CSM: "CSM Forecast",              // the working tab for CSMs: filter to your accounts, edit the yellow cells
+    PENDING_SUMMARY: "Pending Summary",       // formulas over the Pending Contracts tab: totals and cuts by age, quarter, rating, group, CSM, category, owner, parent and state
     PENDING_CONTRACTS: "Pending Contracts",   // read-only list of every Pending Contract line (feeds the Dashboard pending block)
     ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
@@ -2852,7 +2853,20 @@ function FY27_adjustmentRows_(lines) {
 const FY27_PENDING_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Forecast Month", "forecastMonth", "month"],
   ["Contract End", "contractEnd", "month"], ["Rating", "rating"], ["Why pending", "why"], ["Forecast $ (full)", "forecastAmount", "money"], ["Weight", "weight", "pct"],
   ["Weighted $", "weightedAmount", "money"], ["Baseline $", "baselineAmount", "money"], ["Baseline Month", "baselineMonth", "month"], ["Weight Basis", "segment"],
-  ["Full ID", "fullId"], ["Line Key", "key"]];
+  ["Full ID", "fullId"], ["Line Key", "key"],
+  // everything below is for slicing without a separate analysis (the first 16 stay put: the Dashboard and Pending Summary read them by column letter)
+  ["Parent Account", "parentAccount"], ["Forecast Quarter", "forecastQuarter"], ["Months Past End", "monthsPast", "num"], ["Age Bucket", "ageBucket"], ["Prior Booking Type", "priorBookingType"],
+  ["Client Category", "clientCategory"], ["Client Sub-Category", "clientSubCategory"], ["Billing State", "billingState"], ["Account Owner", "accountOwner"], ["Sales Rep", "salesRep"],
+  ["Contract ID", "contractId"], ["Contract Start", "contractStart", "month"], ["Est. Students", "estStudents"], ["Price", "price", "money"], ["Prior Cohorts", "priorCohorts"],
+  ["CSM Note", "csmNote"], ["Other Flags", "otherFlags"]];
+
+/** How long a contract had been over at the forecast month, in the buckets the pending summary uses. */
+const FY27_PENDING_AGE_BUCKETS = ["1-3 months", "4-6 months", "7-12 months", "13+ months", "No contract end date"];
+function FY27_pendingAge_(L) {
+  if (!L.contractEnd) return { months: "", bucket: "No contract end date" };
+  const n = L.forecastMonth ? FY27_monthDiff_(L.forecastMonth, L.contractEnd) : 0;
+  return { months: n, bucket: n <= 3 ? "1-3 months" : n <= 6 ? "4-6 months" : n <= 12 ? "7-12 months" : "13+ months" };
+}
 
 /** Rows of the Pending Contracts tab (header first): every Pending Contract line (contract ended, or no contract in OTC), sorted CSM > account > month. */
 function FY27_pendingRows_(lines) {
@@ -2870,7 +2884,10 @@ function FY27_pendingRows_(lines) {
     return "No contract end date in OTC (or set to Pending by a CSM)";
   };
   const rows = sorted.map(function (L) {
-    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") });
+    const age = FY27_pendingAge_(L), fl = L.flags || [];
+    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
+      csmNote: fl.filter(function (f) { return /^Note: /.test(f); }).map(function (f) { return f.slice(6); }).join(" | "),
+      otherFlags: fl.filter(function (f) { return !/^Note: /.test(f); }).join(" | ") });
     return FY27_PENDING_COLUMNS.map(function (c) { return val(v[c[1]]); });
   });
   const full = sorted.reduce(function (t, L) { return t + FY27_num_(L.forecastAmount); }, 0);
@@ -3056,7 +3073,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
@@ -3268,6 +3285,7 @@ function FY27_runOnce_() {
     if (retention && retention.byGroup) FY27_writeRetentionGroups_(ss, retention);
     T.mark("review tabs");
     FY27_writePendingContracts_(ss, result.lines);
+    FY27_writePendingSummary_(ss, result.lines);
     try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     T.mark("dashboard");
     const split = FY27_splitAdjustmentLines_(result.lines, ov.rows, cfg.CSM_SHOW_ADJUSTMENTS);
@@ -3725,16 +3743,23 @@ function FY27_appendRunLog_(ss, result, timings) {
   const sumMonth = function (key) { return (result.baselineRows || []).filter(function (b) { return b.baseMonth === key && b.state !== "Removed from baseline"; }).reduce(function (t, b) { return t + (Number(b.amount) || 0); }, 0); };
   const count = function (obj) { return Object.keys(obj || {}).filter(function (k) { return obj[k] === "Not found"; }).length; };
   const header = ["Built", "Actuals complete through", "Baseline rows", "Baseline $", "Baseline $ " + ym(10), "Baseline $ " + ym(11), "Baseline $ " + ym(12), "Forecast lines", "Forecast $ (full)", "Weighted $",
-    "OTC cohorts matched to baseline", "Cells filled from Salesforce", "CSM changes NOT matched", "Baseline tags NOT matched", "OTC tags NOT matched", "Seconds by stage"];
+    "OTC cohorts matched to baseline", "Cells filled from Salesforce", "CSM changes NOT matched", "Baseline tags NOT matched", "OTC tags NOT matched", "Seconds by stage",
+    "Pending contract lines", "Pending contract accounts", "Pending $ (full)", "Pending $ (weighted)"];
+  const pend = (result.lines || []).filter(function (L) { return L.expectation === "Pending Contract"; }), pendIds = {};
+  pend.forEach(function (L) { pendIds[L.fullId || L.accountName] = true; });
   const ovNF = count(s.overrideStatus);
   const row = [new Date(), FY27_addMonths_(s.actualsThrough, -1), (result.baselineRows || []).length, s.baseline.tableau + s.baseline.adjustmentsTab, sumMonth(ym(10)), sumMonth(ym(11)), sumMonth(ym(12)),
-    s.lines, s.total, s.totalWeighted, s.otcMatched, (s.sfFilled || {}).cells || 0, ovNF, count(s.baselineTagStatus), count(s.otcTagStatus), timings || ""];
+    s.lines, s.total, s.totalWeighted, s.otcMatched, (s.sfFilled || {}).cells || 0, ovNF, count(s.baselineTagStatus), count(s.otcTagStatus), timings || "",
+    pend.length, Object.keys(pendIds).length, pend.reduce(function (t, L) { return t + FY27_num_(L.forecastAmount); }, 0), pend.reduce(function (t, L) { return t + FY27_num_(L.weightedAmount); }, 0)];
   const sh = ss.getSheetByName(cfg.SHEETS.RUN_LOG) || ss.insertSheet(cfg.SHEETS.RUN_LOG);
   if (sh.getLastRow() < 1) { sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); sh.setFrozenRows(1); }
-  else if (sh.getRange(1, header.length).getValue() === "") sh.getRange(1, header.length).setValue(header[header.length - 1]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);   // log made before the stage timings existed
+  else {                                                                                  // a log made before later columns existed: add the missing headers
+    const have = sh.getRange(1, 1, 1, header.length).getValues()[0];
+    have.forEach(function (h, i) { if (h === "") sh.getRange(1, i + 1).setValue(header[i]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); });
+  }
   const next = Math.max(sh.getLastRow(), 1) + 1;
   sh.getRange(next, 1, 1, row.length).setValues([row]);
-  FY27_applyFormats_(sh, [[next, 1, "yyyy-mm-dd hh:mm"], [next, 2, "mmm-yy"], [next, 4, "$#,##0"], [next, 5, "$#,##0"], [next, 6, "$#,##0"], [next, 7, "$#,##0"], [next, 9, "$#,##0"], [next, 10, "$#,##0"]]);
+  FY27_applyFormats_(sh, [[next, 1, "yyyy-mm-dd hh:mm"], [next, 2, "mmm-yy"], [next, 4, "$#,##0"], [next, 5, "$#,##0"], [next, 6, "$#,##0"], [next, 7, "$#,##0"], [next, 9, "$#,##0"], [next, 10, "$#,##0"], [next, 19, "$#,##0"], [next, 20, "$#,##0"]]);
 }
 
 /* ---------------- baseline refresh from the booking crosstab ---------------- */
@@ -4076,22 +4101,125 @@ function FY27_writePendingContracts_(ss, lines) {
   const a = FY27_pendingRows_(lines);
   if (!a.rows.length) { sh.getRange(1, 1).setValue("No Pending Contract lines in this refresh."); return sh; }
   const colOf = function (h) { return a.header.indexOf(h) + 1; };
-  const monthCols = [colOf("Forecast Month"), colOf("Contract End"), colOf("Baseline Month")];
+  const monthCols = [colOf("Forecast Month"), colOf("Contract End"), colOf("Baseline Month"), colOf("Contract Start")];
   const out = [a.header];
   a.rows.forEach(function (r) { const x = r.slice(); monthCols.forEach(function (c) { x[c - 1] = x[c - 1] ? FY27_monthToDate_(FY27_monthKey_(x[c - 1])) : ""; }); out.push(x); });
   sh.getRange(1, 1, out.length, a.header.length).setValues(out);
   sh.setFrozenRows(1); sh.setFrozenColumns(2);
   sh.getRange(1, 1, 1, a.header.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
   FY27_formatColumns_(sh, 2, a.rows.length, [[colOf("Forecast Month"), "mmm-yy"], [colOf("Contract End"), "mmm-yy"], [colOf("Baseline Month"), "mmm-yy"],
-    [colOf("Forecast $ (full)"), "$#,##0"], [colOf("Weighted $"), "$#,##0"], [colOf("Baseline $"), "$#,##0"], [colOf("Weight"), "0%"]]);
+    [colOf("Forecast $ (full)"), "$#,##0"], [colOf("Weighted $"), "$#,##0"], [colOf("Baseline $"), "$#,##0"], [colOf("Weight"), "0%"],
+    [colOf("Contract Start"), "mmm-yy"], [colOf("Price"), "$#,##0"], [colOf("Months Past End"), "0"]]);
   const widths = { "CSM": 110, "Account Name": 220, "Product Group": 110, "Product Name": 170, "Forecast Month": 70, "Contract End": 70, "Rating": 60, "Why pending": 300,
-    "Forecast $ (full)": 90, "Weight": 60, "Weighted $": 85, "Baseline $": 80, "Baseline Month": 70, "Weight Basis": 200, "Full ID": 150, "Line Key": 60 };
+    "Forecast $ (full)": 90, "Weight": 60, "Weighted $": 85, "Baseline $": 80, "Baseline Month": 70, "Weight Basis": 200, "Full ID": 150, "Line Key": 60,
+    "Parent Account": 200, "Forecast Quarter": 75, "Months Past End": 70, "Age Bucket": 120, "Prior Booking Type": 90, "Client Category": 110, "Client Sub-Category": 150, "Billing State": 100,
+    "Account Owner": 120, "Sales Rep": 120, "Contract ID": 110, "Contract Start": 70, "Est. Students": 70, "Price": 70, "Prior Cohorts": 200, "CSM Note": 250, "Other Flags": 300 };
   FY27_setWidths_(sh, a.header.map(function (h) { return widths[h] || 90; }));
   sh.getRange(1, 1, out.length, a.header.length).createFilter();
   sh.hideColumns(colOf("Line Key"));
   FY27_protectCalc_(sh, []);
+  sh.getRange(1, colOf("Months Past End")).setNote("Months between the contract end and the forecast month (blank when OTC has no contract end date). The age buckets in the Age Bucket column and on the Pending Summary tab use it.");
   sh.getRange(1, colOf("Forecast $ (full)")).setNote("A pending contract has ended, or has no contract in OTC yet, so renewal is likely but unsigned. " + a.rows.length + " lines, " + a.accounts +
     " accounts, $" + Math.round(a.full).toLocaleString() + " at full value, $" + Math.round(a.weighted).toLocaleString() + " weighted (weight by the account's rating). To change a line, use the CSM Forecast tab.");
+  return sh;
+}
+
+/**
+ * Pending Summary: totals and cuts of the Pending Contracts tab, all formulas, so the numbers follow a refresh and the two pickers (product group, CSM) without any analysis.
+ * Left: age, forecast quarter, rating, product group, CSM, client category, account owner, prior booking type. Right: biggest parent accounts, accounts, billing states.
+ */
+function FY27_writePendingSummary_(ss, lines) {
+  const cfg = FY27_CFG, year = cfg.FORECAST_YEAR;
+  const sh = ss.getSheetByName(cfg.SHEETS.PENDING_SUMMARY) || ss.insertSheet(cfg.SHEETS.PENDING_SUMMARY);
+  const keep = {};
+  try { keep.group = sh.getRange("B3").getValue(); keep.csm = sh.getRange("E3").getValue(); } catch (e) { /* first build */ }
+  FY27_clearSheet_(sh, true);
+  const a = FY27_pendingRows_(lines);
+  if (!a.rows.length) { sh.getRange(1, 1).setValue("No Pending Contract lines in this refresh."); return sh; }
+  const PC = "'" + cfg.SHEETS.PENDING_CONTRACTS + "'!";
+  const idx = function (h) { return a.header.indexOf(h); };
+  const L = function (h) { return FY27_a1_(1, idx(h) + 1).replace(/\d+$/, ""); };          // column letter of a header on the Pending Contracts tab
+  const range = function (h) { return PC + "$" + L(h) + "$2:$" + L(h) + "$" + (a.rows.length + 1); };   // exactly the data rows: no header, and no empty rows below counted as blanks
+  const GRP = range("Product Group"), CSMR = range("CSM"), FULLID = range("Full ID"), FULL = range("Forecast $ (full)"), WTD = range("Weighted $");
+  const pick = function (v, list, dflt) { return list.indexOf(v) >= 0 ? v : dflt; };
+  const csms = []; const seenCsm = {};
+  a.rows.forEach(function (r) { const c = r[idx("CSM")]; if (!seenCsm[c]) { seenCsm[c] = true; csms.push(c); } });
+  csms.sort();
+  const groups = (cfg.PRODUCT_GROUPS || []).slice();
+  const own = function (h) {                                                                  // distinct values of a column, biggest full $ first
+    const t = {};
+    a.rows.forEach(function (r) { const v = r[idx(h)] === "" ? "(blank)" : String(r[idx(h)]); t[v] = (t[v] || 0) + FY27_num_(r[idx("Forecast $ (full)")]); });
+    return Object.keys(t).sort(function (x, y) { return t[y] - t[x] || (x < y ? -1 : 1); });
+  };
+  const withData = function (fixed, h) { const have = own(h); return fixed.concat(have.filter(function (v) { return fixed.indexOf(v) < 0; })); };
+  sh.getRange("A1").setValue("Pending contracts: summary").setFontSize(14).setFontWeight("bold");
+  sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC). Pick a product group and / or a CSM. Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
+  sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM");
+  sh.getRange("B3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
+  sh.getRange("E3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
+  sh.getRange("B3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All"].concat(groups), true).setAllowInvalid(false).build());
+  sh.getRange("E3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All"].concat(csms), true).setAllowInvalid(false).build());
+  ["B3", "E3"].forEach(function (x) { sh.getRange(x).setBackground("#FFF2CC").setFontWeight("bold"); });
+  ["A3", "D3"].forEach(function (x) { sh.getRange(x).setFontWeight("bold"); });
+  const pickCrit = "(($B$3=\"All\")+(" + GRP + "=$B$3))>0," + "(($E$3=\"All\")+(" + CSMR + "=$E$3))>0";
+  const sumCrit = GRP + ",IF($B$3=\"All\",\"*\"," + "$B$3)," + CSMR + ",IF($E$3=\"All\",\"*\",$E$3)";
+  const accountsOf = function (extra) { return "=IFERROR(ROWS(UNIQUE(FILTER(" + FULLID + "," + (extra ? extra + "," : "") + pickCrit + "))),0)"; };
+  // headline numbers
+  sh.getRange("A5:E5").setValues([["Pending lines", "Accounts", "Full $", "Weighted $", "Weighted / full"]]).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.getRange("A6").setFormula("=COUNTIFS(" + sumCrit + ")");
+  sh.getRange("B6").setFormula(accountsOf(""));
+  sh.getRange("C6").setFormula("=SUMIFS(" + FULL + "," + sumCrit + ")");
+  sh.getRange("D6").setFormula("=SUMIFS(" + WTD + "," + sumCrit + ")");
+  sh.getRange("E6").setFormula("=IFERROR($D$6/$C$6,0)");
+  sh.getRange("A6:E6").setFontWeight("bold").setFontSize(12);
+  sh.getRange("A6:B6").setNumberFormat("#,##0"); sh.getRange("C6:D6").setNumberFormat("$#,##0"); sh.getRange("E6").setNumberFormat("0%");
+  // the cuts, stacked on the left
+  const cuts = [
+    ["By age (how long the contract had been over at the forecast month)", "Age Bucket", FY27_PENDING_AGE_BUCKETS.slice()],
+    ["By forecast quarter", "Forecast Quarter", ["Q1 " + year, "Q2 " + year, "Q3 " + year, "Q4 " + year]],
+    ["By account rating", "Rating", withData(["Green", "Yellow", "Red", "Gray", "Black"], "Rating")],
+    ["By product group", "Product Group", withData(groups, "Product Group")],
+    ["By CSM", "CSM", own("CSM")],
+    ["By client category", "Client Category", own("Client Category")],
+    ["By account owner", "Account Owner", own("Account Owner")],
+    ["By prior booking type", "Prior Booking Type", own("Prior Booking Type")]
+  ];
+  let r = 8; const bold = [], head = [], money = [], whole = [];
+  cuts.forEach(function (c) {
+    sh.getRange(r, 1).setValue(c[0]).setFontWeight("bold"); r++;
+    sh.getRange(r, 1, 1, 5).setValues([[c[1], "Lines", "Accounts", "Full $", "Weighted $"]]).setFontWeight("bold").setBackground("#E7EDF6"); r++;
+    const first = r, n = c[2].length, col = range(c[1]);
+    const out = c[2].map(function (label, i) {
+      const row = first + i, crit = "IF($A" + row + "=\"(blank)\",\"\",$A" + row + ")";
+      return [label, "=COUNTIFS(" + col + "," + crit + "," + sumCrit + ")", accountsOf(col + "=" + crit),
+              "=SUMIFS(" + FULL + "," + col + "," + crit + "," + sumCrit + ")", "=SUMIFS(" + WTD + "," + col + "," + crit + "," + sumCrit + ")"];
+    });
+    sh.getRange(first, 1, n, 5).setFormulas(out);
+    const tot = first + n;
+    sh.getRange(tot, 1, 1, 5).setFormulas([["Total", "=SUM(B" + first + ":B" + (tot - 1) + ")", "=$B$6", "=SUM(D" + first + ":D" + (tot - 1) + ")", "=SUM(E" + first + ":E" + (tot - 1) + ")"]]).setFontWeight("bold");
+    sh.getRange(tot, 3).setNote("Distinct accounts overall. An account with several product groups or CSMs is counted in each row, so the rows can add to more than this.");
+    whole.push(FY27_a1_(first, 2) + ":" + FY27_a1_(tot, 3)); money.push(FY27_a1_(first, 4) + ":" + FY27_a1_(tot, 5));
+    r = tot + 2;
+  });
+  sh.getRangeList(whole).setNumberFormat("#,##0"); sh.getRangeList(money).setNumberFormat("$#,##0");
+  // biggest parents / accounts / states on the right, as QUERY lists that follow the pickers
+  const qcrit = "IF($B$3=\"All\",\"\",\" and " + L("Product Group") + " = '\"&$B$3&\"'\")&IF($E$3=\"All\",\"\",\" and " + L("CSM") + " = '\"&SUBSTITUTE($E$3,\"'\",\"''\")&\"'\")";
+  const topList = function (row, title, select, where, groupBy, label, limit, fmtCols) {
+    sh.getRange(row, 7).setValue(title).setFontWeight("bold");
+    const f = "=IFERROR(QUERY(" + PC + "$A:$Z,\"select " + select + " where " + where + "\"&" + qcrit + "&\" group by " + groupBy + " order by sum(" + L("Forecast $ (full)") + ") desc limit " + limit + " label " + label + "\",1),\"None\")";
+    sh.getRange(row + 1, 7).setFormula(f);
+    return fmtCols;
+  };
+  const FC = L("Forecast $ (full)"), WC = L("Weighted $"), AC = L("CSM"), BC = L("Account Name"), QC = L("Parent Account"), SC = L("Billing State");
+  topList(8, "Largest parent accounts (top 25)", QC + ", count(" + AC + "), sum(" + FC + "), sum(" + WC + ")", QC + " is not null", QC, QC + " 'Parent account', count(" + AC + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 25);
+  topList(36, "Largest accounts (top 25)", BC + ", " + AC + ", count(" + L("Full ID") + "), sum(" + FC + "), sum(" + WC + ")", BC + " is not null", BC + ", " + AC, BC + " 'Account', " + AC + " 'CSM', count(" + L("Full ID") + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 25);
+  topList(64, "Billing states (top 15)", SC + ", count(" + AC + "), sum(" + FC + "), sum(" + WC + ")", SC + " is not null", SC, SC + " 'State', count(" + AC + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 15);
+  sh.getRangeList(["H10:H34", "I38:I62", "H66:H80"]).setNumberFormat("#,##0");
+  sh.getRangeList(["I10:J34", "J38:K62", "I66:J80"]).setNumberFormat("$#,##0");
+  sh.getRange("G9:J9").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G37:K37").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G65:J65").setFontWeight("bold").setBackground("#E7EDF6");
+  FY27_setWidths_(sh, [260, 80, 90, 110, 110, 30, 280, 130, 90, 110, 110]);
+  sh.setFrozenRows(3);
+  FY27_protectCalc_(sh, ["B3", "E3"]);
   return sh;
 }
 

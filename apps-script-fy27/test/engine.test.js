@@ -1908,5 +1908,17 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const why = a.rows.map((x) => x[a.header.indexOf("Why pending")]);
   assert.ok(why.every((w) => /^Contract ended|^No contract end date/.test(w)), why.join(" / "));
   assert.deepStrictEqual(E.FY27_pendingRows_([]).rows, []);
+  // extra slicing columns: the first 16 stay where the Dashboard reads them, the age bucket follows the months past the contract end
+  const H = a.header;
+  assert.deepStrictEqual(H.slice(0, 16), ["CSM", "Account Name", "Product Group", "Product Name", "Forecast Month", "Contract End", "Rating", "Why pending", "Forecast $ (full)", "Weight", "Weighted $", "Baseline $", "Baseline Month", "Weight Basis", "Full ID", "Line Key"]);
+  ["Parent Account", "Forecast Quarter", "Months Past End", "Age Bucket", "Client Category", "Account Owner", "Sales Rep", "Billing State", "CSM Note"].forEach((h) => assert.ok(H.indexOf(h) >= 16 && H.indexOf(h) <= 25 || h === "CSM Note", h + " is in the extra columns"));
+  assert.ok(H.indexOf("Billing State") <= 25 && H.indexOf("Sales Rep") <= 25, "every column the summary QUERY reads is within A:Z");
+  a.rows.forEach((x) => {
+    const m = x[H.indexOf("Months Past End")], b = x[H.indexOf("Age Bucket")];
+    assert.ok(E.FY27_PENDING_AGE_BUCKETS.indexOf(b) >= 0, "known bucket " + b);
+    if (m === "") assert.strictEqual(b, "No contract end date"); else assert.strictEqual(b, m <= 3 ? "1-3 months" : m <= 6 ? "4-6 months" : m <= 12 ? "7-12 months" : "13+ months");
+  });
+  assert.deepStrictEqual([E.FY27_pendingAge_({ contractEnd: "2026-09", forecastMonth: "2027-01" }), E.FY27_pendingAge_({ contractEnd: "2025-12", forecastMonth: "2027-01" }), E.FY27_pendingAge_({ contractEnd: "", forecastMonth: "2027-01" })],
+    [{ months: 4, bucket: "4-6 months" }, { months: 13, bucket: "13+ months" }, { months: "", bucket: "No contract end date" }]);
 }
 console.log("all engine tests passed");

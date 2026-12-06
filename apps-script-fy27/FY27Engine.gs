@@ -2538,7 +2538,20 @@ function FY27_adjustmentRows_(lines) {
 const FY27_PENDING_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Forecast Month", "forecastMonth", "month"],
   ["Contract End", "contractEnd", "month"], ["Rating", "rating"], ["Why pending", "why"], ["Forecast $ (full)", "forecastAmount", "money"], ["Weight", "weight", "pct"],
   ["Weighted $", "weightedAmount", "money"], ["Baseline $", "baselineAmount", "money"], ["Baseline Month", "baselineMonth", "month"], ["Weight Basis", "segment"],
-  ["Full ID", "fullId"], ["Line Key", "key"]];
+  ["Full ID", "fullId"], ["Line Key", "key"],
+  // everything below is for slicing without a separate analysis (the first 16 stay put: the Dashboard and Pending Summary read them by column letter)
+  ["Parent Account", "parentAccount"], ["Forecast Quarter", "forecastQuarter"], ["Months Past End", "monthsPast", "num"], ["Age Bucket", "ageBucket"], ["Prior Booking Type", "priorBookingType"],
+  ["Client Category", "clientCategory"], ["Client Sub-Category", "clientSubCategory"], ["Billing State", "billingState"], ["Account Owner", "accountOwner"], ["Sales Rep", "salesRep"],
+  ["Contract ID", "contractId"], ["Contract Start", "contractStart", "month"], ["Est. Students", "estStudents"], ["Price", "price", "money"], ["Prior Cohorts", "priorCohorts"],
+  ["CSM Note", "csmNote"], ["Other Flags", "otherFlags"]];
+
+/** How long a contract had been over at the forecast month, in the buckets the pending summary uses. */
+const FY27_PENDING_AGE_BUCKETS = ["1-3 months", "4-6 months", "7-12 months", "13+ months", "No contract end date"];
+function FY27_pendingAge_(L) {
+  if (!L.contractEnd) return { months: "", bucket: "No contract end date" };
+  const n = L.forecastMonth ? FY27_monthDiff_(L.forecastMonth, L.contractEnd) : 0;
+  return { months: n, bucket: n <= 3 ? "1-3 months" : n <= 6 ? "4-6 months" : n <= 12 ? "7-12 months" : "13+ months" };
+}
 
 /** Rows of the Pending Contracts tab (header first): every Pending Contract line (contract ended, or no contract in OTC), sorted CSM > account > month. */
 function FY27_pendingRows_(lines) {
@@ -2556,7 +2569,10 @@ function FY27_pendingRows_(lines) {
     return "No contract end date in OTC (or set to Pending by a CSM)";
   };
   const rows = sorted.map(function (L) {
-    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") });
+    const age = FY27_pendingAge_(L), fl = L.flags || [];
+    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
+      csmNote: fl.filter(function (f) { return /^Note: /.test(f); }).map(function (f) { return f.slice(6); }).join(" | "),
+      otherFlags: fl.filter(function (f) { return !/^Note: /.test(f); }).join(" | ") });
     return FY27_PENDING_COLUMNS.map(function (c) { return val(v[c[1]]); });
   });
   const full = sorted.reduce(function (t, L) { return t + FY27_num_(L.forecastAmount); }, 0);
@@ -2742,7 +2758,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
   };
 }
