@@ -2539,12 +2539,12 @@ function FY27_adjustmentRows_(lines) {
            total: sorted.reduce(function (t, L) { return t + FY27_num_(L.baselineAmount); }, 0) };
 }
 
-const FY27_PENDING_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Forecast Month", "forecastMonth", "month"],
+const FY27_PENDING_COLUMNS = [["CSM", "csm"], ["Account Name", "accountName"], ["Parent Account", "parentAccount"], ["Product Group", "productGroup"], ["Product Name", "productName"], ["Forecast Month", "forecastMonth", "month"],
   ["Contract End", "contractEnd", "month"], ["Rating", "rating"], ["Why pending", "why"], ["Forecast $ (full)", "forecastAmount", "money"], ["Weight", "weight", "pct"],
   ["Weighted $", "weightedAmount", "money"], ["Baseline $", "baselineAmount", "money"], ["Baseline Month", "baselineMonth", "month"], ["Weight Basis", "segment"],
   ["Full ID", "fullId"], ["Line Key", "key"],
-  // everything below is for slicing without a separate analysis (the first 16 stay put: the Dashboard and Pending Summary read them by column letter)
-  ["Parent Account", "parentAccount"], ["Forecast Quarter", "forecastQuarter"], ["Months Past End", "monthsPast", "num"], ["Age Bucket", "ageBucket"], ["Prior Booking Type", "priorBookingType"],
+  // everything below is for slicing without a separate analysis (the Dashboard and Pending Summary find columns by header, not by letter)
+  ["Forecast Quarter", "forecastQuarter"], ["Months Past End", "monthsPast", "num"], ["Age Bucket", "ageBucket"], ["Prior Booking Type", "priorBookingType"],
   ["Client Category", "clientCategory"], ["Client Sub-Category", "clientSubCategory"], ["Billing State", "billingState"], ["Account Owner", "accountOwner"], ["Sales Rep", "salesRep"],
   ["Contract ID", "contractId"], ["Contract Start", "contractStart", "month"], ["Est. Students", "estStudents"], ["Price", "price", "money"], ["Prior Cohorts", "priorCohorts"],
   ["CSM Note", "csmNote"], ["Other Flags", "otherFlags"]];

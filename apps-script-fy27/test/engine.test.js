@@ -1920,8 +1920,8 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(a.rows.every((x) => x[a.header.indexOf("Parent Account")] !== ""), "no blank parent on the Pending Contracts tab");
   // extra slicing columns: the first 16 stay where the Dashboard reads them, the age bucket follows the months past the contract end
   const H = a.header;
-  assert.deepStrictEqual(H.slice(0, 16), ["CSM", "Account Name", "Product Group", "Product Name", "Forecast Month", "Contract End", "Rating", "Why pending", "Forecast $ (full)", "Weight", "Weighted $", "Baseline $", "Baseline Month", "Weight Basis", "Full ID", "Line Key"]);
-  ["Parent Account", "Forecast Quarter", "Months Past End", "Age Bucket", "Client Category", "Account Owner", "Sales Rep", "Billing State", "CSM Note"].forEach((h) => assert.ok(H.indexOf(h) >= 16 && H.indexOf(h) <= 25 || h === "CSM Note", h + " is in the extra columns"));
+  assert.deepStrictEqual(H.slice(0, 17), ["CSM", "Account Name", "Parent Account", "Product Group", "Product Name", "Forecast Month", "Contract End", "Rating", "Why pending", "Forecast $ (full)", "Weight", "Weighted $", "Baseline $", "Baseline Month", "Weight Basis", "Full ID", "Line Key"]);
+  ["Forecast Quarter", "Months Past End", "Age Bucket", "Client Category", "Account Owner", "Sales Rep", "Billing State", "CSM Note"].forEach((h) => assert.ok(H.indexOf(h) >= 16 && H.indexOf(h) <= 25 || h === "CSM Note", h + " is in the extra columns"));
   assert.ok(H.indexOf("Billing State") <= 25 && H.indexOf("Sales Rep") <= 25, "every column the summary QUERY reads is within A:Z");
   a.rows.forEach((x) => {
     const m = x[H.indexOf("Months Past End")], b = x[H.indexOf("Age Bucket")];

@@ -294,7 +294,12 @@ assert.strictEqual(ovWrites.length, 0);
   const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");
   assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D/.test(fx), "bridge amounts are SUMIFS over Bridge Data");
   assert.ok(/QUERY\(/.test(fx) && /Lost logos/.test(fx), "lost logos list is a QUERY");
-  assert.ok(/'Pending Contracts'!\$E:\$E/.test(fx) && /'Pending Contracts'!\$I:\$I/.test(fx), "the pending block and KPIs read the Pending Contracts tab");
+  const pcH = api.FY27_pendingRows_([]).header, pcLet = (h) => String.fromCharCode(65 + pcH.indexOf(h));
+  assert.strictEqual(pcH.indexOf("Parent Account"), 2, "Parent Account sits right after Account Name on the Pending Contracts tab");
+  const pcRe = (h) => new RegExp("'Pending Contracts'!\\$" + pcLet(h) + ":\\$" + pcLet(h));
+  assert.ok(pcRe("Forecast Month").test(fx) && pcRe("Forecast $ (full)").test(fx) && pcRe("Weighted $").test(fx) && pcRe("Product Group").test(fx) && pcRe("CSM").test(fx) && pcRe("Rating").test(fx),
+    "the pending block and KPIs read the Pending Contracts columns by header (month " + pcLet("Forecast Month") + ", full " + pcLet("Forecast $ (full)") + ")");
+  assert.ok(/'Pending Contracts'!\$([A-Z])\$2:\$\1/.test(fx) && new RegExp("'Pending Contracts'!\\$" + pcLet("Full ID") + "\\$2:").test(fx), "pending accounts are counted from the Full ID column");
   (d.formulaLog || []).map((x) => x[2]).filter((f) => /QUERY\(/.test(f)).forEach((f) => {
     const rng = /(?:Bridge Data|Pending Contracts)'!\$A:\$([A-Z])/.exec(f);
     const cols = (/\\?"select ([^"]*?) where/.exec(f) || [, ""])[1].match(/\b[A-Z]\b/g) || [];
@@ -310,7 +315,7 @@ assert.strictEqual(ovWrites.length, 0);
   const drill = (d.formulaLog || []).filter((f) => f[0] === 30 && f[1] === 7).pop();
   assert.ok(drill, "drill-down formula at G30");
   const drillCols = (/"select ([^"]*?) where/.exec(drill[2]) || [, ""])[1].split(",").length;
-  const pendCells = (d.formulaLog || []).filter((f) => f[0] >= 28 && /Pending contracts: |Pending Contracts'!\$A:\$P/.test(f[2]));
+  const pendCells = (d.formulaLog || []).filter((f) => f[0] >= 28 && /Pending contracts: |Pending Contracts'!\$A:\$Z/.test(f[2]));
   assert.ok(pendCells.length >= 2 && pendCells.every((f) => f[1] >= 7 + drillCols), "pending block starts right of the drill-down (" + drillCols + " columns): " + pendCells.map((f) => f[1]).join(","));
   // weighted and full-value (not weighted) views, with the actuals: monthly trend columns K..M and a full-value column on the group / CSM tables
   const atTrend = (r, c) => ((d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop() || [])[2];

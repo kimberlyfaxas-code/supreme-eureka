@@ -1170,8 +1170,11 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getCharts().forEach(function (c) { sh.removeChart(c); });
   FY27_clearSheet_(sh, true);
   const BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!", HS = "'" + cfg.SHEETS.DASH_HISTORY + "'!", PC = "'" + cfg.SHEETS.PENDING_CONTRACTS + "'!";
-  // the Pending Contracts tab: A CSM, C group, E forecast month, G rating, I full $, K weighted $, O full ID; the pickers apply as on the rest of the dashboard
-  const pcCrit = PC + "$E:$E,\">=\"&$S$3," + PC + "$E:$E,\"<=\"&$S$4," + PC + "$C:$C,$S$5," + PC + "$A:$A,$S$6";
+  // the Pending Contracts tab columns the dashboard reads, found by header so a column can be added or moved there (keys: old letters A CSM, B account, C group, E forecast month, G rating, I full $, K weighted $, O full ID)
+  const pcHeaders = FY27_PENDING_COLUMNS.map(function (c) { return c[0]; });
+  const pcLetter = function (h) { return FY27_a1_(1, pcHeaders.indexOf(h) + 1).replace(/\d+$/, ""); };
+  const pcl = { A: pcLetter("CSM"), B: pcLetter("Account Name"), C: pcLetter("Product Group"), E: pcLetter("Forecast Month"), G: pcLetter("Rating"), I: pcLetter("Forecast $ (full)"), K: pcLetter("Weighted $"), O: pcLetter("Full ID") };
+  const pcCrit = PC + "$" + pcl.E + ":$" + pcl.E + ",\">=\"&$S$3," + PC + "$" + pcl.E + ":$" + pcl.E + ",\"<=\"&$S$4," + PC + "$" + pcl.C + ":$" + pcl.C + ",$S$5," + PC + "$" + pcl.A + ":$" + pcl.A + ",$S$6";
   const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
   for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
   for (let m = 0; m < 12; m++) periods.push(["Month: " + FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
@@ -1230,8 +1233,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     ["G", "Net retention excl. new sales", "=IFERROR((B25-(" + newSales() + "))/B11,\"\")", "0.0%", "adds existing clients' extra cohorts"],
     ["I", "New sales (weighted)", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
     ["K", "Lost logos (whole accounts)", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$P$2:$P=\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", "nothing left to forecast for the account"],
-    ["O", "Pending contract accounts", "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$O$2:$O," + PC + "$E$2:$E>=$S$3," + PC + "$E$2:$E<=$S$4,(($E$3=\"All\")+(" + PC + "$C$2:$C=$E$3))>0,(($H$3=\"All\")+(" + PC + "$A$2:$A=$H$3))>0))),0)", "#,##0", ""],
-    ["Q", "Pending contracts, full value", "=SUMIFS(" + PC + "$I:$I," + pcCrit + ")", "$#,##0", ""],
+    ["O", "Pending contract accounts", "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$" + pcl.O + "$2:$" + pcl.O + "," + PC + "$" + pcl.E + "$2:$" + pcl.E + ">=$S$3," + PC + "$" + pcl.E + "$2:$" + pcl.E + "<=$S$4,(($E$3=\"All\")+(" + PC + "$" + pcl.C + "$2:$" + pcl.C + "=$E$3))>0,(($H$3=\"All\")+(" + PC + "$" + pcl.A + "$2:$" + pcl.A + "=$H$3))>0))),0)", "#,##0", ""],
+    ["Q", "Pending contracts, full value", "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcCrit + ")", "$#,##0", ""],
     ["M", "Accounts with a lost product line", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
   // rows 5 (label), 6 (value), 7 (note) of columns A..M, written as one block each instead of cell by cell
   const kRow5 = [], kRow6 = [], kRow7 = [];
@@ -1245,7 +1248,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   kRow7[2] = "=\"after risk weighting; \"&TEXT(B" + (11 + steps.length - 2) + ",\"$#,##0\")&\" at full value\"";   // the full-value (not weighted) forecast sits one row above the risk-weighting step in the bridge
   kRow7[12] = "=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline on lost lines\"";
   kRow7[14] = "=COUNTIFS(" + pcCrit + ")&\" lines\"";
-  kRow7[16] = "=\"$\"&TEXT(SUMIFS(" + PC + "$K:$K," + pcCrit + "),\"#,##0\")&\" weighted\"";
+  kRow7[16] = "=\"$\"&TEXT(SUMIFS(" + PC + "$" + pcl.K + ":$" + pcl.K + "," + pcCrit + "),\"#,##0\")&\" weighted\"";
   sh.getRange("A5:Q7").setValues([kRow5, kRow6, kRow7]);
   sh.getRange("A5:Q5").setFontColor("#666666").setFontSize(9);
   sh.getRange("A6:Q6").setFontSize(16).setFontWeight("bold");
@@ -1305,23 +1308,23 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getRange("M29").setValue("Contract ended or not in OTC yet, so renewal is likely but unsigned. Weighted by the account's rating. The full list is on the Pending Contracts tab.").setFontColor("#888888").setFontSize(8);
   sh.getRange("M30:Q30").setValues([["Rating", "Lines", "Accounts", "Full value", "Weighted"]]).setFontWeight("bold").setBackground("#E7EDF6");
   const ratingRows = ["Green", "Yellow", "Red", "Gray", "Black"];
-  const pcBase = function (rate) { return PC + "$E:$E,\">=\"&$S$3," + PC + "$E:$E,\"<=\"&$S$4," + PC + "$C:$C,$S$5," + PC + "$A:$A,$S$6" + (rate ? "," + PC + "$G:$G,$M" + rate : ""); };
+  const pcBase = function (rate) { return PC + "$" + pcl.E + ":$" + pcl.E + ",\">=\"&$S$3," + PC + "$" + pcl.E + ":$" + pcl.E + ",\"<=\"&$S$4," + PC + "$" + pcl.C + ":$" + pcl.C + ",$S$5," + PC + "$" + pcl.A + ":$" + pcl.A + ",$S$6" + (rate ? "," + PC + "$" + pcl.G + ":$" + pcl.G + ",$M" + rate : ""); };
   const pcGrid = [];
   ratingRows.forEach(function (r, i) {
     const row = 31 + i;
     pcGrid.push([r, "=COUNTIFS(" + pcBase(row) + ")",
-      "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$O$2:$O," + PC + "$E$2:$E>=$S$3," + PC + "$E$2:$E<=$S$4,(($E$3=\"All\")+(" + PC + "$C$2:$C=$E$3))>0,(($H$3=\"All\")+(" + PC + "$A$2:$A=$H$3))>0," + PC + "$G$2:$G=$M" + row + "))),0)",
-      "=SUMIFS(" + PC + "$I:$I," + pcBase(row) + ")", "=SUMIFS(" + PC + "$K:$K," + pcBase(row) + ")"]);
+      "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$" + pcl.O + "$2:$" + pcl.O + "," + PC + "$" + pcl.E + "$2:$" + pcl.E + ">=$S$3," + PC + "$" + pcl.E + "$2:$" + pcl.E + "<=$S$4,(($E$3=\"All\")+(" + PC + "$" + pcl.C + "$2:$" + pcl.C + "=$E$3))>0,(($H$3=\"All\")+(" + PC + "$" + pcl.A + "$2:$" + pcl.A + "=$H$3))>0," + PC + "$" + pcl.G + "$2:$" + pcl.G + "=$M" + row + "))),0)",
+      "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcBase(row) + ")", "=SUMIFS(" + PC + "$" + pcl.K + ":$" + pcl.K + "," + pcBase(row) + ")"]);
   });
   pcGrid.push(["Other / no rating", "=N37-SUM(N31:N35)", "=O37-SUM(O31:O35)", "=P37-SUM(P31:P35)", "=Q37-SUM(Q31:Q35)"]);
-  pcGrid.push(["Total", "=COUNTIFS(" + pcBase() + ")", "=O6", "=SUMIFS(" + PC + "$I:$I," + pcBase() + ")", "=SUMIFS(" + PC + "$K:$K," + pcBase() + ")"]);
+  pcGrid.push(["Total", "=COUNTIFS(" + pcBase() + ")", "=O6", "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcBase() + ")", "=SUMIFS(" + PC + "$" + pcl.K + ":$" + pcl.K + "," + pcBase() + ")"]);
   sh.getRange(31, 13, pcGrid.length, 5).setValues(pcGrid);
   sh.getRange("M37:Q37").setFontWeight("bold").setBackground("#F3F6FB");
   sh.getRange("N31:O37").setNumberFormat("#,##0"); sh.getRange("P31:Q37").setNumberFormat("$#,##0");
   sh.getRange("M39").setValue("Largest pending accounts (full value)").setFontWeight("bold");
-  const pcG = "IF($E$3=\"All\",\"\",\" and C='\"&$E$3&\"'\")", pcC = "IF($H$3=\"All\",\"\",\" and A like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
-  const pcD = "\" where E>=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and E<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
-  sh.getRange("M40").setFormula("=IFERROR(QUERY(" + PC + "$A:$P,\"select B, A, count(B), sum(I), sum(K)\"&" + pcD + "&" + pcG + "&" + pcC + "&\" group by B, A order by sum(I) desc limit 25 label B 'Account', A 'CSM', count(B) 'Lines', sum(I) 'Full value', sum(K) 'Weighted'\",1),\"No pending contracts for this selection\")");
+  const pcG = "IF($E$3=\"All\",\"\",\" and " + pcl.C + "='\"&$E$3&\"'\")", pcC = "IF($H$3=\"All\",\"\",\" and " + pcl.A + " like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
+  const pcD = "\" where " + pcl.E + ">=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and " + pcl.E + "<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
+  sh.getRange("M40").setFormula("=IFERROR(QUERY(" + PC + "$A:$Z,\"select " + pcl.B + ", " + pcl.A + ", count(" + pcl.B + "), sum(" + pcl.I + "), sum(" + pcl.K + ")\"&" + pcD + "&" + pcG + "&" + pcC + "&\" group by " + pcl.B + ", " + pcl.A + " order by sum(" + pcl.I + ") desc limit 25 label " + pcl.B + " 'Account', " + pcl.A + " 'CSM', count(" + pcl.B + ") 'Lines', sum(" + pcl.I + ") 'Full value', sum(" + pcl.K + ") 'Weighted'\",1),\"No pending contracts for this selection\")");
   sh.getRange("P41:Q65").setNumberFormat("$#,##0");
 
   // trends by month
