@@ -2206,11 +2206,11 @@ function FY27_buildForecast(input, cfg) {
   const overrideStatus = {};      // key -> "Applied" | "Not found"
   Object.keys(ovByKey).forEach(function (k) {
     const o = ovByKey[k];
-    const has = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment"].some(function (f) { return FY27_str_(o[f]) !== ""; }) || FY27_bool_(o["Exclude"]);
+    const has = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "CSM Override", "Comment"].some(function (f) { return FY27_str_(o[f]) !== ""; }) || FY27_bool_(o["Exclude"]);
     if (has) overrideStatus[k] = lineKeys[k] ? "Applied" : "Not found";
   });
   grouped.forEach(function (L) {
-    L.calc = { month: L.forecastMonth, amount: L.forecastAmount, category: L.expectation, reason: L.reason, stage: L.stage };   // what the engine says before any CSM change
+    L.calc = { csm: L.csm, month: L.forecastMonth, amount: L.forecastAmount, category: L.expectation, reason: L.reason, stage: L.stage };   // what the engine says before any CSM change
     const ov = ovByKey[L.key];
     if (!ov) return;
     const exclude = FY27_bool_(ov["Exclude"]);
@@ -2220,11 +2220,14 @@ function FY27_buildForecast(input, cfg) {
     const cat = (cfg.CATEGORIES || []).filter(function (c) { return c.toLowerCase() === catRaw; })[0] || "";
     const reasonRaw = FY27_str_(ov["Not Expected Reason"]);
     const stageRaw = FY27_str_(ov["Roster Stage"]);
-    if (!exclude && amt === "" && !mo && !cat && !reasonRaw && !stageRaw) {
+    const csmRaw = FY27_str_(ov["CSM Override"]);
+    if (!exclude && amt === "" && !mo && !cat && !reasonRaw && !stageRaw && !csmRaw) {
       if (FY27_str_(ov["Comment"])) L.flags.push("Note: " + FY27_str_(ov["Comment"]));       // a comment alone is shown, it changes nothing
       return;
     }
     overridesApplied++;
+    // a CSM name typed over the CSM cell (e.g. one account with a different CSM per product group)
+    if (csmRaw && csmRaw !== L.csm) { L.flags.push("Manual override: CSM " + (L.csm || "(none)") + " -> " + csmRaw); L.csm = csmRaw; }
     // a CSM who sets the category or amount of a line we zeroed as "booked early" is saying it did not book early: take the booked-early credit off it
     if (L.earlyAmount > 0 && (cat || amt !== "" || exclude)) {
       L.flags.push("Booked-early credit ($" + Math.round(L.earlyAmount).toLocaleString() + ") removed by CSM change");
@@ -2755,7 +2758,7 @@ function FY27_team2026Retention_(rows, group) {
 /** Columns of the CSM tab: [header, line field, kind]. "SET:" columns and Comment are the CSM's inputs (stored on the Overrides tab). */
 // Display order, left to right. The marked columns are EDITABLE IN PLACE: type over them (the cell turns orange when it differs from the calculated value).
 const FY27_CSM_COLUMNS = [
-  ["CSM", "csm"], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"],
+  ["CSM", "csm", "", true], ["Account Name", "accountName"], ["Product Group", "productGroup"], ["Product Name", "productName"],
   ["Baseline Month", "baselineMonth", "month"], ["Baseline $", "baselineAmount", "money"], ["Forecast Month", "forecastMonth", "month", true],
   ["Forecast Quarter", "forecastQuarter"],
   ["Forecast $", "forecastAmount", "money", true], ["Weighted $", "weightedAmount", "money"],
@@ -2763,7 +2766,7 @@ const FY27_CSM_COLUMNS = [
 ];
 // editable column -> the field it sets on the Overrides tab -> the hidden column holding the calculated value it is compared with
 const FY27_CSM_EDITS = [
-  ["Forecast Month", "Override Month", "Calc: Month"], ["Forecast $", "Override Amount", "Calc: Amount"], ["Forecast Category", "Forecast Category", "Calc: Category"],
+  ["CSM", "CSM Override", "Calc: CSM"], ["Forecast Month", "Override Month", "Calc: Month"], ["Forecast $", "Override Amount", "Calc: Amount"], ["Forecast Category", "Forecast Category", "Calc: Category"],
   ["Not Expected Reason", "Not Expected Reason", "Calc: Reason"], ["Roster Stage", "Roster Stage", "Calc: Stage"]
 ];
 // every column a CSM may type in (the five above plus Comment)
@@ -2793,7 +2796,8 @@ function FY27_csmRows_(lines, overrideRows, status) {
   const val = function (v) { return v === undefined || v === null ? "" : v; };
   return sorted.map(function (L) {
     const o = ovByKey[L.key] || {};
-    const c = L.calc || { month: L.forecastMonth, amount: L.forecastAmount, category: L.expectation, reason: L.reason, stage: L.stage };
+    const c = L.calc || { csm: L.csm, month: L.forecastMonth, amount: L.forecastAmount, category: L.expectation, reason: L.reason, stage: L.stage };
+    const csmLabel = function (v) { return v ? v : (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"); };
     // same clean-up the engine applies to the displayed values, so "unchanged" compares equal
     const isNE = c.category === "Not Expected";
     const calcReason = isNE ? c.reason : "";
@@ -2802,7 +2806,7 @@ function FY27_csmRows_(lines, overrideRows, status) {
     const row = FY27_CSM_COLUMNS.map(function (col) { return col[1] === "csm" && !L.csm ? (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)") : val(L[col[1]]); });
     const when = FY27_stampText_(o["Updated At"]);
     const saved = status && status[L.key] ? (status[L.key] === "Applied" ? "Applied" : "Not applied") + (when ? " (saved " + when + ")" : "") : "";
-    return row.concat([FY27_str_(o["Comment"]), saved, (L.flags || []).join(" | "), L.key, c.month, c.amount, c.category, calcReason, calcStage],
+    return row.concat([FY27_str_(o["Comment"]), saved, (L.flags || []).join(" | "), L.key, csmLabel(c.csm), c.month, c.amount, c.category, calcReason, calcStage],
       FY27_CSM_DETAIL.map(function (col) { return val(L[col[1]]); }));
   });
 }
@@ -2933,7 +2937,7 @@ function FY27_csmEditEffects_(headers, row, touched) {
     fx.amount = FY27_num_(g("Calc: Amount"));
     fx.weighted = "";
   }
-  rec.empty = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment"].every(function (f) { return FY27_str_(rec[f]) === ""; });
+  rec.empty = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "CSM Override", "Comment"].every(function (f) { return FY27_str_(rec[f]) === ""; });
   return fx;
 }
 
@@ -2943,7 +2947,7 @@ function FY27_overrideRecFromCsmRow_(headers, row) {
   const same = function (a, b) { return FY27_str_(a) === FY27_str_(b); };
   const rec = {
     "Line Key": FY27_str_(g("Line Key")), "Account": g("Account Name"), "Product": g("Product Group") + " / " + g("Product Name"), "Forecast Month": g("Calc: Month"),
-    "Override Amount": "", "Override Month": "", "Forecast Category": "", "Not Expected Reason": "", "Roster Stage": "", "Comment": g("Comment")
+    "Override Amount": "", "Override Month": "", "Forecast Category": "", "Not Expected Reason": "", "Roster Stage": "", "CSM Override": "", "Comment": g("Comment")
   };
   // an override is only recorded where the cell now differs from the calculated value (typing the old value back clears it)
   const vm = FY27_monthKey_(g("Forecast Month")), cm = FY27_monthKey_(g("Calc: Month"));
@@ -2953,7 +2957,8 @@ function FY27_overrideRecFromCsmRow_(headers, row) {
   if (FY27_str_(g("Forecast Category")) !== "" && !same(g("Forecast Category"), g("Calc: Category"))) rec["Forecast Category"] = g("Forecast Category");
   if (FY27_str_(g("Not Expected Reason")) !== "" && !same(g("Not Expected Reason"), g("Calc: Reason"))) rec["Not Expected Reason"] = g("Not Expected Reason");
   if (FY27_str_(g("Roster Stage")) !== "" && !same(g("Roster Stage"), g("Calc: Stage"))) rec["Roster Stage"] = g("Roster Stage");
-  rec.empty = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment"].every(function (f) { return FY27_str_(rec[f]) === ""; });
+  if (FY27_str_(g("CSM")) !== "" && !/^\(no CSM/.test(FY27_str_(g("CSM"))) && !same(g("CSM"), g("Calc: CSM"))) rec["CSM Override"] = FY27_str_(g("CSM"));
+  rec.empty = ["Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "CSM Override", "Comment"].every(function (f) { return FY27_str_(rec[f]) === ""; });
   return rec;
 }
 
@@ -3647,7 +3652,7 @@ function FY27_writeBackTableau_(sh, tableau, writeback) {
 /* ---------------- overrides ---------------- */
 
 const FY27_OVERRIDE_HEADER = ["Line Key", "Account", "Product", "Forecast Month", "Override Amount", "Override Month",
-  "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment", "Updated By", "Updated At", "Status"];
+  "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment", "Updated By", "Updated At", "Status", "CSM Override"];
 
 /**
  * The Overrides tab is the store behind the CSM tab's yellow cells (one row per line the CSM changed). CSMs do not need to open it.
@@ -3663,7 +3668,7 @@ function FY27_ensureOverridesSheet_() {
   const matches = function (n) { return header.slice(0, n).every(function (h, i) { return cur[i] === h; }); };
   if (!matches(header.length)) {
     if (matches(10)) {
-      sh.getRange(1, 11, 1, 3).setValues([header.slice(10)]);                     // 10-column layout: just add the new columns
+      sh.getRange(1, 11, 1, header.length - 10).setValues([header.slice(10)]);    // an older layout: just add the newer columns on the right (existing rows are kept)
     } else {
       // oldest layout had an "Exclude" checkbox in column G and Comment in H: carry rows over (Exclude -> Not Expected)
       let carried = [];
@@ -4742,6 +4747,9 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
     sh.getRange(2, colOf(h), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build());
   };
   dd("Forecast Category", cfg.CATEGORIES); dd("Not Expected Reason", cfg.NOT_EXPECTED_REASONS); dd("Roster Stage", cfg.ROSTER_STAGES);
+  // CSM: a dropdown of the CSMs on the tab, but any name can be typed (a name not on the list is accepted with a warning)
+  const csmNames = Object.keys(lines.reduce(function (m, x) { if (x.csm) m[x.csm] = true; return m; }, {})).sort();
+  if (csmNames.length) sh.getRange(2, colOf("CSM"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(csmNames, true).setAllowInvalid(true).build());
   // formatting rules: a cell the CSM changed turns orange; the category is shown by font colour (never fill - fill means "editable")
   const rules = [];
   FY27_CSM_EDITS.forEach(function (x) {
@@ -4758,10 +4766,11 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   // everything that is not editable warns before it is changed
   FY27_mark_("CSM tab: formats, dropdowns, rules, filter");
   FY27_protectCalc_(sh, editable.map(function (h) { return FY27_a1_(2, colOf(h)) + ":" + FY27_a1_(n + 1, colOf(h)); }));
-  sh.hideColumns(colOf("Line Key")); [colOf("Calc: Month"), colOf("Calc: Amount"), colOf("Calc: Category"), colOf("Calc: Reason"), colOf("Calc: Stage")].forEach(function (c) { sh.hideColumns(c); });
+  sh.hideColumns(colOf("Line Key")); [colOf("Calc: CSM"), colOf("Calc: Month"), colOf("Calc: Amount"), colOf("Calc: Category"), colOf("Calc: Reason"), colOf("Calc: Stage")].forEach(function (c) { sh.hideColumns(c); });
   sh.getRange(2, colOf("Why (flags)"), n, 1).setWrap(true);
   // short notes on the headers
   const note = function (h, t) { sh.getRange(1, colOf(h)).setNote(t); };
+  note("CSM", "YELLOW = you can type here. Type over the name when this line belongs to a different CSM than the account's (for example one account, a different CSM per product group). Applies to this line only, at the next refresh; the line then shows under the new CSM everywhere (Dashboard, Pending Contracts, filters). Type the old name back to undo.");
   note("Forecast Month", "YELLOW = you can type here. Only if it will book in a different month than shown. Saved as you type, applied at the next refresh.");
   note("Forecast $", "YELLOW = you can type here. Only if the amount is wrong: this is the full value if it books (Weighted $ is the likelihood-adjusted number).");
   note("Forecast Category", "YELLOW = you can type here (dropdown). Change what the forecast says about this line.");

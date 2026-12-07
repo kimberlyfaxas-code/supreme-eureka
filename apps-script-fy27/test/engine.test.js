@@ -1921,4 +1921,30 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.deepStrictEqual([E.FY27_pendingAge_({ contractEnd: "2026-09", forecastMonth: "2027-01" }), E.FY27_pendingAge_({ contractEnd: "2025-12", forecastMonth: "2027-01" }), E.FY27_pendingAge_({ contractEnd: "", forecastMonth: "2027-01" })],
     [{ months: 4, bucket: "4-6 months" }, { months: 13, bucket: "13+ months" }, { months: "", bucket: "No contract end date" }]);
 }
+// 100. CSM typed over on a line: saved only where it differs from the calculated CSM, applied to that line (and the bridge / pending / CSM rows), undone by typing the old name back
+{
+  const F = "0014u000025HOWARD";
+  const t = [tab({ "FULL ID": F, "Billing ID": "001HOW1" })];
+  const first = run(t, [], [{ "FULL ID": F, "Client Success Manager": "Justin Sligh" }]);
+  const L0 = first.lines[0], key = L0.key;
+  const hdr = E.FY27_csmHeaders_();
+  const row = E.FY27_csmRows_(first.lines, [], {})[0];
+  const set = (v) => { const x = row.slice(); x[hdr.indexOf("CSM")] = v; return E.FY27_overrideRecFromCsmRow_(hdr, x); };
+  assert.strictEqual(E.FY27_overrideRecFromCsmRow_(hdr, row).empty, true, "untouched CSM is not an override");
+  assert.strictEqual(row[hdr.indexOf("Calc: CSM")], row[hdr.indexOf("CSM")], "calc CSM equals the shown CSM before any change");
+  const rec = set("Silvia Martinez");
+  assert.strictEqual(rec["CSM Override"], "Silvia Martinez"); assert.strictEqual(rec.empty, false);
+  assert.strictEqual(set(row[hdr.indexOf("Calc: CSM")]).empty, true, "typing the old name back clears it");
+  assert.strictEqual(set("(no CSM)").empty, true, "the placeholder label is never saved as a CSM");
+  const second = run(t, [], [{ "FULL ID": F, "Client Success Manager": "Justin Sligh" }], [{ "Line Key": key, "CSM Override": "Silvia Martinez" }]);
+  assert.strictEqual(second.lines[0].csm, "Silvia Martinez", "line now carries the typed CSM");
+  assert.strictEqual(second.lines[0].calc.csm, L0.csm, "the calculated CSM is kept for the comparison");
+  assert.ok(second.lines[0].flags.some((f) => /Manual override: CSM/.test(f)));
+  assert.strictEqual(second.stats.overrideStatus[key], "Applied");
+  assert.ok(second.bridge.filter((b) => b.key === key).length > 0, "the line has bridge rows");
+  assert.ok(second.bridge.filter((b) => b.key === key).every((b) => b.csm === "Silvia Martinez"), "bridge rows follow the typed CSM");
+  assert.strictEqual(second.stats.totalWeighted, first.stats.totalWeighted, "changing the CSM changes no dollars");
+  const none = run(t, [], [], [{ "Line Key": "0014u000025GONE|x|y|2027-01|Forecast|1", "CSM Override": "X" }]);
+  assert.strictEqual(Object.values(none.stats.overrideStatus)[0], "Not found", "a CSM change on a line that no longer exists is reported");
+}
 console.log("all engine tests passed");

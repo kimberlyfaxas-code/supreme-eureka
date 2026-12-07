@@ -150,7 +150,7 @@ assert.ok(csm.validationsCleared >= 1 && csm.notesCleared >= 1, "stale dropdowns
 assert.ok(csm.filterCreated, "CSM tab has a filter");
 assert.ok(csm.formulas && /ROUNDUP\(MONTH\(/.test(csm.formulas[0][0]), "Forecast Quarter is a formula on the Forecast Month cell");
 assert.strictEqual(csm.frozenCols, 2);
-assert.ok(csm.cfRules && csm.cfRules.length === 9, "5 changed-cell rules + 4 category colour rules");
+assert.ok(csm.cfRules && csm.cfRules.length === 10, "6 changed-cell rules (CSM + month, amount, category, reason, stage) + 4 category colour rules");
 assert.strictEqual(csm.protections.length, 1, "one warning-only protection over the tab (not one per calculated block)");
 assert.ok(csm.protections[0].unprotected && csm.protections[0].unprotected.length >= 5, "the yellow input columns are left unprotected");
 assert.ok((csm.rangeLists || []).length >= 3, "backgrounds and number formats go through range lists, one call per format");
@@ -188,6 +188,18 @@ assert.strictEqual(ovWrites[0][0][5], "", "unchanged month is not an override");
 assert.strictEqual(ovWrites[0][0][10], "csm@example.com");
 assert.strictEqual(csm2.cells["2," + (hdr.indexOf("Forecast $") + 1)], 0, "a Not Expected line reads $0 on the tab straight away");
 assert.ok(/line shows \$0 now/.test(String(csm2.cells["2," + (hdr.indexOf("Saved?") + 1)])), "Saved? says so: " + csm2.cells["2," + (hdr.indexOf("Saved?") + 1)]);
+// typing over the CSM cell: saved in the new "CSM Override" column of the Overrides tab
+{
+  ovWrites.length = 0;
+  const v2 = hdr.map(() => ""); v2[hdr.indexOf("Line Key")] = "KEY|2"; v2[hdr.indexOf("Account Name")] = "Howard"; v2[hdr.indexOf("CSM")] = "Silvia Martinez"; v2[hdr.indexOf("Calc: CSM")] = "Justin Sligh";
+  v2[hdr.indexOf("Forecast Month")] = new Date(2027, 2, 1); v2[hdr.indexOf("Calc: Month")] = new Date(2027, 2, 1); v2[hdr.indexOf("Forecast $")] = 500; v2[hdr.indexOf("Calc: Amount")] = 500; v2[hdr.indexOf("Calc: Category")] = "Expected";
+  csm2.readValues = (r, c, nr, nc) => (r === 1 ? [hdr] : [v2]);
+  api.FY27_onEdit_({ range: csm2.getRange(2, hdr.indexOf("CSM") + 1, 1, 1) });
+  assert.strictEqual(ovWrites.length, 1, "a CSM edit writes an override row");
+  assert.strictEqual(ovWrites[0][0][0], "KEY|2");
+  assert.strictEqual(ovWrites[0][0][13], "Silvia Martinez", "CSM Override is the last column of the Overrides tab");
+  csm2.readValues = (r, c, nr, nc) => (r === 1 ? [hdr] : [rowVals]);
+}
 // editing a calculated column does nothing
 ovWrites.length = 0;
 api.FY27_onEdit_({ range: csm2.getRange(2, 2, 1, 1) });   // Account Name column
