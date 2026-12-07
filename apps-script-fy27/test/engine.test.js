@@ -2037,4 +2037,30 @@ function test82() {
   assert.strictEqual(r2.reasons.find((x) => x.reason === "Amount changed").lines, 2, "the baseline line is an amount change when the baseline was not saved");
   assert.strictEqual(E.FY27_whatChanged_([], lines, 5).reasons.find((x) => x.reason === "New line").lines, lines.length);
 })();
+// 104. Fewer cohorts than last year: the baseline is scaled to the share of cohorts the contract still has (any rating), flat fees are not, more cohorts are the extra-cohort rule
+{
+  const F = "0014u000025SCALE104";
+  const prev = [1, 2, 3, 4, 5].map((i) => otc({ "Full ID": F, "cohort_name": "Class " + i, "Cohort Code (if present, then this is a rebooking)": "K" + i, "order_status": "Complete",
+    "order_actual_start_date": "2026-02-01", "order_estimated_start_date": "2026-02-01", "Estimated or Actual Order Total": "1000", "Estimated # of Students": "10", "order_enrollment_final": "10", "Price Per Student": "100" }));
+  const next = (n) => Array.from({ length: n }, (_, i) => otc({ "Full ID": F, "cohort_name": "Class " + (i + 1), "Cohort Code (if present, then this is a rebooking)": "K" + (i + 1),
+    "order_estimated_start_date": "2027-02-01", "Estimated or Actual Order Total": "1000" }));
+  const t = (rating, extra) => [tab(Object.assign({ "FULL ID": F, "Rating": rating || "Green", "Baseline Amount - Tableau": "5000", "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027" }, extra || {}))];
+  const total = (r) => Math.round(r.lines.filter((l) => l.forecastSource === "Tableau").reduce((s, l) => s + l.forecastAmount, 0));
+  const savedBasis = CFG.AMOUNT_BASIS; CFG.AMOUNT_BASIS = "baseline";
+  const four = run(t(), prev.concat(next(4)));
+  assert.strictEqual(total(four), 4000, "4 cohorts vs 5 last year: 80% of the 5000 baseline");
+  assert.ok(four.lines.some((l) => l.flags.some((f) => /Fewer cohorts: OTC has 4 vs 5 last year/.test(f))), "explained on the line");
+  assert.ok(four.lines.every((l) => l.expectation === "Expected"), "still Expected, a Green account is not discounted further");
+  assert.strictEqual(total(run(t("Red"), prev.concat(next(4)))), 4000, "same for any rating");
+  assert.strictEqual(total(run(t(), prev.concat(next(2)))), 2000, "2 of 5: the scaled total is what the band is checked against, so the OTC cohorts still match");
+  assert.strictEqual(total(run(t(), prev.concat(next(5)))), 5000, "same count: unchanged");
+  assert.strictEqual(total(run(t(), next(4))), 5000, "no history of last year's cohorts: nothing to compare, baseline kept");
+  const MED = { "Product Group": "MED COURSE", "Product Name": "Step 2 CK Institutional" }, asMed = (o) => Object.assign({}, o, MED);
+  const flat = run(t("Green", MED), prev.map(asMed).concat(next(4).map(asMed)));
+  assert.ok(flat.lines.some((l) => l.cohortNames), "the Med line did match OTC cohorts: " + JSON.stringify(flat.lines.map((l) => [l.productGroup, l.cohortNames, l.forecastAmount, l.bookingType])));
+  assert.strictEqual(total(flat), 5000, "Med / Allied fixed fees are one fee: not scaled");
+  CFG.SCALE_FOR_FEWER_COHORTS = false;
+  assert.strictEqual(total(run(t(), prev.concat(next(4)))), 5000, "off-switch");
+  CFG.SCALE_FOR_FEWER_COHORTS = true; CFG.AMOUNT_BASIS = savedBasis;
+}
 console.log("all engine tests passed");

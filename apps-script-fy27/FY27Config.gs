@@ -276,6 +276,11 @@ const FY27_CFG = {
   // generic At Risk 55%. Cohorts with a $0 estimate (placeholder rosters) are not counted, and an extra is never valued above its own OTC estimate.
   EXTRA_COHORT_WEIGHT: 0.25,
 
+  // Fewer cohorts than last year (Dec 7, agreed): if OTC has fewer upcoming cohorts for an account + product than that program booked last year (4 now vs 5 last year), the baseline is scaled
+  // to that share (80%), whatever the account's rating, so the forecast does not repeat last year's full amount for classes the contract no longer has. Applies when AMOUNT_BASIS is
+  // "baseline" or "min". Not for flat-fee groups (one fee, not per cohort). More cohorts than last year are the additional predicted cohorts above (extra cohort at last year's average value, 25%).
+  SCALE_FOR_FEWER_COHORTS: true,
+
   // Cohort size for OTC cohorts that have no Tableau baseline line (the amount cannot come from a baseline):
   //  "actual"   = the same cohort's most recent ACTUAL (final) enrollment, else the account's actual-vs-estimate history x OTC estimate.
   //               OTC estimates are what the rep expected at signing; actual enrollment changes through the term (adds / drops).

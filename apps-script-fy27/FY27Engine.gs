@@ -1235,10 +1235,20 @@ function FY27_buildForecast(input, cfg) {
         extraNote = "Additional cohort: OTC expects " + (lastN + nExtra) + " cohorts vs " + lastN + " last year (+" + nExtra + " x $" + Math.round(extraAvg).toLocaleString() + " average cohort value)";
       }
     }
+    // fewer upcoming cohorts than last year's booked cohorts (e.g. 4 now vs 5 last year): the baseline is scaled down to that share, so a Green account is not forecast at last year's full amount
+    // for classes the contract no longer has. (More cohorts than last year are the "additional predicted cohorts" above.) Fixed fees (Med / Allied) are one fee, not per cohort.
+    let target = b.baseAmt, scaleNote = "";
+    if (cfg.SCALE_FOR_FEWER_COHORTS && (cfg.AMOUNT_BASIS || "otc") !== "otc" && !isFlatFee && matches.length && b.baseAmt > 0 && !b.isAdj) {
+      const lastN = lastCount.get(b) || 0, nowN = matches.filter(function (o) { return o.total > 0; }).length;
+      if (lastN > 0 && nowN > 0 && nowN < lastN) {
+        target = FY27_round2_(b.baseAmt * nowN / lastN);
+        scaleNote = "Fewer cohorts: OTC has " + nowN + " vs " + lastN + " last year, so the forecast is " + Math.round(nowN / lastN * 100) + "% of the baseline ($" + Math.round(target).toLocaleString() + " of $" + Math.round(b.baseAmt).toLocaleString() + ")";
+      }
+    }
     let otcDiffers = "";
     if (matches.length && b.baseAmt > 0 && cfg.MATCH_AMOUNT_BAND && !matches.some(function (o) { return o.booked; })) {
       const tot = matches.reduce(function (t, o) { return t + o.total; }, 0);
-      if (tot < cfg.MATCH_AMOUNT_BAND[0] * b.baseAmt || tot > cfg.MATCH_AMOUNT_BAND[1] * b.baseAmt) {
+      if (tot < cfg.MATCH_AMOUNT_BAND[0] * target || tot > cfg.MATCH_AMOUNT_BAND[1] * target) {
         otcDiffers = "OTC cohort estimate $" + Math.round(tot).toLocaleString() + " is far from baseline $" + Math.round(b.baseAmt).toLocaleString() +
           " - baseline kept, check cohort / contract";
         matches = [];   // cohorts stay consumed (not re-added as OTC-only lines); baseline carries the forecast
@@ -1292,10 +1302,10 @@ function FY27_buildForecast(input, cfg) {
         L.otcEstimate = o.total;
         const basis = cfg.AMOUNT_BASIS || "otc";
         if (!o.booked && basis !== "otc" && b.baseAmt > 0 && otcEstTotal > 0) {
-          const k = basis === "baseline" ? b.baseAmt / otcEstTotal : Math.min(1, b.baseAmt / otcEstTotal);
+          const k = basis === "baseline" ? target / otcEstTotal : Math.min(1, target / otcEstTotal);
           amt = FY27_round2_(o.total * k);
           if (k < 0.999 && i === baseIdx) {
-            L.flags.push("Amount held to Tableau baseline: OTC cohorts $" + Math.round(otcEstTotal).toLocaleString() + " vs baseline $" + Math.round(b.baseAmt).toLocaleString());
+            L.flags.push("Amount held to Tableau baseline: OTC cohorts $" + Math.round(otcEstTotal).toLocaleString() + " vs baseline $" + Math.round(target).toLocaleString());
           }
         } else if (!o.booked && basis === "otc") {
           const tr = history.ratio[o.fullId + "|" + o.group + "|" + o.family];
@@ -1313,10 +1323,11 @@ function FY27_buildForecast(input, cfg) {
         if (i === baseIdx) {
           baseFlags.forEach(function (f) { L.flags.push(f); });
           // Baseline includes adjustments (extra students, overages) that the OTC contract estimate does not
-          const delta = FY27_round2_(b.baseAmt - otcEstTotal);
+          if (scaleNote) L.flags.push(scaleNote);
+          const delta = FY27_round2_(target - otcEstTotal);
           L.adjVariance = delta;
           if (Math.abs(delta) >= 1) {
-            L.flags.push("Adjustment: baseline $" + Math.round(b.baseAmt).toLocaleString() + " vs OTC estimate $" +
+            L.flags.push("Adjustment: baseline $" + Math.round(target).toLocaleString() + " vs OTC estimate $" +
               Math.round(otcEstTotal).toLocaleString() + " (" + (delta > 0 ? "+" : "-") + "$" + Math.abs(Math.round(delta)).toLocaleString() +
               (delta > 0 ? " added after the contract estimate" : " below the contract estimate") + ")");
           }
