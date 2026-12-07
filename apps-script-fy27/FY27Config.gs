@@ -14,6 +14,7 @@ const FY27_CFG = {
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
+    SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
     PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
     PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
     BASELINE_REFRESH: "Baseline Refresh",
@@ -154,6 +155,11 @@ const FY27_CFG = {
   // baseline amount is kept and the difference is flagged (e.g. annual Med fees vs. per-student cohort overages,
   // or an OTC order with a $0 estimate). Booked OTC actuals are never second-guessed.
   MATCH_AMOUNT_BAND: [0.5, 2.0],
+
+  // Forecast snapshots: every refresh appends one block of rows (every forecast line: rating, category, month, full and weighted $) to the SNAPSHOTS tab, so you
+  // can see later what moved and why (a rating change, a CSM override, new data). The oldest blocks are deleted once there are more than SNAPSHOT_KEEP.
+  SNAPSHOT_EACH_REFRESH: true,
+  SNAPSHOT_KEEP: 30,
 
   // Gray / black accounts: ignore OTC roster-chasing cohorts (no cohort code). OTC may not know about
   // teach-outs or dropped accounts, so only rebookings of existing cohorts are used. Black accounts also do not

@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -283,6 +283,39 @@ assert.strictEqual(ovWrites.length, 0);
   api.FY27_appendRunLog_(ss, fake); api.FY27_appendRunLog_(ss, fake);
   const lg = sheets[CFG.SHEETS.RUN_LOG];
   assert.ok(lg.writes.length >= 2, "a log row is written on each refresh");
+}
+
+// Forecast Snapshots: one block of rows per refresh, append-only, oldest blocks pruned, stamp kept as text
+{
+  const lines = [
+    { key: "k1", csm: "A", accountName: "Acme", parentAccount: "Acme Sys", productGroup: "NURSING COURSE", productName: "RN", rating: "Green", expectation: "Expected", reason: "", forecastMonth: "2027-02", forecastAmount: 1000, weight: 1, weightedAmount: 1000, segment: "", fullId: "0014u000025AAAA" },
+    { key: "k2", csm: "", accountName: "Gone U", productGroup: "MED COURSE", rating: "Black", expectation: "Not Expected", reason: "Lost", forecastMonth: "", forecastAmount: 0, weight: 0, weightedAmount: 0 }];
+  const store = []; let maxRows = 5, deleted = 0, numFmt = [];
+  const snap = { writes: [], getLastRow: () => 1 + store.length, getMaxRows: () => maxRows, insertRowsAfter: (_, n) => { maxRows += n; }, setFrozenRows() { return snap; },
+    deleteRows: (start, n) => { assert.strictEqual(start, 2); store.splice(0, n); deleted += n; },
+    getRange: (r, c, nr, nc) => ({
+      setValues(vals) { if (r === 1) return this; assert.strictEqual(r, 2 + store.length, "appends below the last row"); vals.forEach((v) => { assert.strictEqual(v.length, 16); store.push(v); }); return this; },
+      setNumberFormat(f) { numFmt.push([c, f]); return this; }, setFontWeight() { return this; }, setBackground() { return this; }, setWrap() { return this; },
+      getValues() { assert.strictEqual(c, 1); return store.slice(r - 2, r - 2 + nr).map((v) => [v[0]]); } }) };
+  const sst = { getSheetByName: () => snap, insertSheet: () => snap };
+  const saved = Utilities.formatDate, savedKeep = CFG.SNAPSHOT_KEEP;
+  CFG.SNAPSHOT_KEEP = 2;
+  let n = 0;
+  Utilities.formatDate = () => "2026-12-07 17:3" + (n++) + ":00";
+  assert.strictEqual(api.FY27_appendSnapshot_(sst, { lines }), 2);
+  assert.strictEqual(api.FY27_appendSnapshot_(sst, { lines }), 2);
+  assert.strictEqual(store.length, 4, "two snapshots kept");
+  assert.ok(maxRows >= 5, "grid grows when needed");
+  assert.strictEqual(api.FY27_appendSnapshot_(sst, { lines }), 2);
+  assert.strictEqual(store.length, 4, "the oldest snapshot is pruned once there are more than SNAPSHOT_KEEP");
+  assert.deepStrictEqual([...new Set(store.map((v) => v[0]))], ["2026-12-07 17:31:00", "2026-12-07 17:32:00"]);
+  assert.strictEqual(deleted, 2);
+  assert.strictEqual(store[0][8], "Expected"); assert.strictEqual(store[1][7], "Black"); assert.strictEqual(store[1][8], "Not Expected");
+  assert.ok(store[0][10] instanceof Date && store[1][10] === "", "forecast month is a date, blank when there is none");
+  assert.ok(numFmt.some((x) => x[0] === 1 && x[1] === "@"), "stamp column is text");
+  CFG.SNAPSHOT_EACH_REFRESH = false;
+  assert.strictEqual(api.FY27_appendSnapshot_(sst, { lines }), 0, "off-switch");
+  CFG.SNAPSHOT_EACH_REFRESH = true; CFG.SNAPSHOT_KEEP = savedKeep; Utilities.formatDate = saved;
 }
 
 // dashboard: data tabs + formulas + charts

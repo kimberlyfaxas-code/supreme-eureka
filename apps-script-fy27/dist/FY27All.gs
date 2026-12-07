@@ -19,6 +19,7 @@ const FY27_CFG = {
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
+    SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
     PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
     PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
     BASELINE_REFRESH: "Baseline Refresh",
@@ -159,6 +160,11 @@ const FY27_CFG = {
   // baseline amount is kept and the difference is flagged (e.g. annual Med fees vs. per-student cohort overages,
   // or an OTC order with a $0 estimate). Booked OTC actuals are never second-guessed.
   MATCH_AMOUNT_BAND: [0.5, 2.0],
+
+  // Forecast snapshots: every refresh appends one block of rows (every forecast line: rating, category, month, full and weighted $) to the SNAPSHOTS tab, so you
+  // can see later what moved and why (a rating change, a CSM override, new data). The oldest blocks are deleted once there are more than SNAPSHOT_KEEP.
+  SNAPSHOT_EACH_REFRESH: true,
+  SNAPSHOT_KEEP: 30,
 
   // Gray / black accounts: ignore OTC roster-chasing cohorts (no cohort code). OTC may not know about
   // teach-outs or dropped accounts, so only rebookings of existing cohorts are used. Black accounts also do not
@@ -3345,6 +3351,8 @@ function FY27_runOnce_() {
     FY27_writeBaselineTagStatus_(tagSheet, result.stats.baselineTagStatus);
     T.mark("loss check + status columns");
     try { FY27_appendRunLog_(ss, result, T.summary()); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
+    try { FY27_appendSnapshot_(ss, result); } catch (snapErr) { ss.toast("Forecast snapshot skipped: " + snapErr.message, "FY27 Forecast", 8); }
+    T.mark("snapshot");
     FY27_ensureReadMe_();
     if (cfg.WRITE_BACK_TO_TABLEAU) FY27_writeBackTableau_(tabSheet, tableau, result.writeback);
 
@@ -3802,6 +3810,44 @@ function FY27_appendRunLog_(ss, result, timings) {
   const next = Math.max(sh.getLastRow(), 1) + 1;
   sh.getRange(next, 1, 1, row.length).setValues([row]);
   FY27_applyFormats_(sh, [[next, 1, "yyyy-mm-dd hh:mm"], [next, 2, "mmm-yy"], [next, 4, "$#,##0"], [next, 5, "$#,##0"], [next, 6, "$#,##0"], [next, 7, "$#,##0"], [next, 9, "$#,##0"], [next, 10, "$#,##0"], [next, 19, "$#,##0"], [next, 20, "$#,##0"]]);
+}
+
+/**
+ * Forecast Snapshots tab: every refresh appends one block of rows, one per forecast line, stamped with the build time (text, to the second). Nothing on it is
+ * recalculated, so it is the record of what the forecast said at each refresh: filter or QUERY two stamps to see which accounts changed rating, category,
+ * month or weighted $. The oldest blocks are deleted once there are more than SNAPSHOT_KEEP. Returns the number of rows written.
+ */
+function FY27_appendSnapshot_(ss, result) {
+  const cfg = FY27_CFG;
+  if (!cfg.SNAPSHOT_EACH_REFRESH) return 0;
+  const lines = result.lines || [];
+  if (!lines.length) return 0;
+  const header = ["Snapshot", "Line Key", "CSM", "Account Name", "Parent Account", "Product Group", "Product Name", "Rating", "Forecast Category", "Not Expected Reason", "Forecast Month",
+    "Forecast $ (full)", "Weight", "Weighted $", "Weight Basis", "Full ID"];
+  const tz = (typeof ss.getSpreadsheetTimeZone === "function" && ss.getSpreadsheetTimeZone()) || Session.getScriptTimeZone();
+  const stamp = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss");
+  const val = function (v) { return v === undefined || v === null ? "" : v; };
+  const rows = lines.map(function (L) {
+    return [stamp, val(L.key), val(L.csm), val(L.accountName), val(L.parentAccount), val(L.productGroup), val(L.productName), val(L.rating), val(L.expectation), val(L.reason),
+      L.forecastMonth ? FY27_monthToDate_(L.forecastMonth) : "", FY27_num_(L.forecastAmount), val(L.weight), FY27_num_(L.weightedAmount), val(L.segment), val(L.fullId)];
+  });
+  const sh = ss.getSheetByName(cfg.SHEETS.SNAPSHOTS) || ss.insertSheet(cfg.SHEETS.SNAPSHOTS);
+  if (sh.getLastRow() < 1) { sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); sh.setFrozenRows(1); }
+  const next = Math.max(sh.getLastRow(), 1) + 1, last = next + rows.length - 1;
+  if (sh.getMaxRows() < last) sh.insertRowsAfter(sh.getMaxRows(), last - sh.getMaxRows());
+  sh.getRange(next, 1, rows.length, 1).setNumberFormat("@");                       // keep the stamp as text: Sheets would turn it into a date
+  sh.getRange(next, 1, rows.length, header.length).setValues(rows);
+  sh.getRange(next, 11, rows.length, 1).setNumberFormat("mmm-yy");
+  sh.getRange(next, 12, rows.length, 1).setNumberFormat("$#,##0");
+  sh.getRange(next, 13, rows.length, 1).setNumberFormat("0%");
+  sh.getRange(next, 14, rows.length, 1).setNumberFormat("$#,##0");
+  // keep the newest SNAPSHOT_KEEP blocks: blocks are contiguous, so the oldest are the first rows
+  const keep = Math.max(1, Number(cfg.SNAPSHOT_KEEP) || 30);
+  const stamps = sh.getRange(2, 1, last - 1, 1).getValues();
+  const seen = [];
+  for (let i = 0; i < stamps.length; i++) { if (!seen.length || seen[seen.length - 1].stamp !== stamps[i][0]) seen.push({ stamp: stamps[i][0], from: i }); }
+  if (seen.length > keep) sh.deleteRows(2, seen[seen.length - keep].from);
+  return rows.length;
 }
 
 /* ---------------- baseline refresh from the booking crosstab ---------------- */
