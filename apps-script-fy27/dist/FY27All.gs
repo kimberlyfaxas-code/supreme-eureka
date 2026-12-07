@@ -4501,7 +4501,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   dim(89, "By product group (period and CSM pickers apply)", "Product group", groups, BD + "$F:$F,$S$6");
   dim(89 + groups.length + 4, "By CSM (period and group pickers apply)", "CSM", csms, BD + "$E:$E,$S$5");
   // column widths
-  const widths = { A: 300, B: 110, C: 110, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 110, M: 230, N: 80, O: 110, P: 110, Q: 110 };
+  const widths = { A: 300, B: 110, C: 150, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 110, M: 230, N: 80, O: 110, P: 110, Q: 110 };
   Object.keys(widths).forEach(function (k) { sh.setColumnWidth(k.charCodeAt(0) - 64, widths[k]); });
   sh.setFrozenRows(3);
   sh.getRange("R2:X80").setFontColor("#999999").setFontSize(8);
