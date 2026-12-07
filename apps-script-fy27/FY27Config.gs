@@ -184,9 +184,11 @@ const FY27_CFG = {
   BASELINE_REVIEW_LARGE_MULT: 5,
   // Pending Contract lines (contract ended, or no contract in OTC yet) are weighted by the account's health rating, not by how long ago the contract ended: signing
   // can simply take longer. Keys are lower-case ratings; "default" is used when the rating is blank or unknown. null = use the segment rules below instead.
-  // Flat-fee groups (Med / Allied) keep their own weights unless PENDING_RATING_INCLUDES_FLAT_FEE.
-  PENDING_WEIGHT_BY_RATING: { green: 0.90, yellow: 0.80, red: 0.55, gray: 0.50, grey: 0.50, black: 0.25, "default": 0.80 },
-  PENDING_RATING_INCLUDES_FLAT_FEE: false,
+  // Flat-fee groups (Med / Allied) use the same rating weights when PENDING_RATING_INCLUDES_FLAT_FEE is true (decided in the Dec 7 weights review: a pending contract is a
+  // pending contract whatever the product group). Their old own weights (ended 40%, no contract data 50%) then no longer apply to pending lines.
+  // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray and Black were not discussed and keep their starting values.
+  PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.50, grey: 0.50, black: 0.25, "default": 0.80 },
+  PENDING_RATING_INCLUDES_FLAT_FEE: true,
   // Tags a reviewer can put on an OTC cohort row (OTC Review tab). "remove" = left out of the forecast, the matching and the booking history, but kept (with its tag) on the review tab;
   // "note" = just a note on the tab. OTC is being replaced by another billing system, so tagging keeps what was wrong with each row.
   OTC_TAGS: [
@@ -211,7 +213,8 @@ const FY27_CFG = {
     // repeats only if the contract is alive; add-ons are variable and rarely repeat. Backtest (baseline-only Med/Allied lines): add-ons under
     // $1k kept 8%, $1-5k kept 23%; flat fees with the contract ended kept 4% (that backtest saw later renewals), with the contract covering the
     // term kept 38%. The weights below were set on 2026-11-23 (commit 74a380c) after the corrected as-of backtest: contract ended 40%, covers 30%.
-    // NOTE: ended (40%) is weighted ABOVE covers (30%), which is unusual; it is on the leadership weights review for a decision.
+    // NOTE: the "ended" and "no contract data" rules below now only apply when PENDING_RATING_INCLUDES_FLAT_FEE is false: a Med/Allied pending contract is weighted by
+    // rating like every other pending contract (Dec 7). The "covers" rule (30%) is not pending and stays.
     { name: "Med/Allied flat fee, contract ended",     flatFee: true, ended: true,      weight: 0.40 },
     { name: "Med/Allied flat fee, contract covers",    flatFee: true, covers: true,     weight: 0.30 },
     { name: "Med/Allied flat fee, no contract data",   flatFee: true, noContract: true, weight: 0.50 },

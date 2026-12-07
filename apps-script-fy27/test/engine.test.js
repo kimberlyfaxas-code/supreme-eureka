@@ -1344,7 +1344,15 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.strictEqual(byAcct(ids.y).weight, 0.8);
   assert.strictEqual(byAcct(ids.r).weight, 0.55);
   assert.strictEqual(byAcct(ids.b).weight, 0.8, "blank rating uses the default");
-  assert.notStrictEqual(byAcct(ids.m).segment, "Pending contract, Green rating", "Med / Allied flat fee keeps its own rule");
+  // Dec 7 decision: Med / Allied pending lines follow the rating weights too (PENDING_RATING_INCLUDES_FLAT_FEE true, the default)
+  assert.strictEqual(byAcct(ids.m).segment, "Pending contract, Green rating", "Med / Allied pending contract is weighted by rating like any other");
+  assert.strictEqual(byAcct(ids.m).weight, 0.9);
+  // with the switch off they keep their own rule
+  const savedFlat = CFG.PENDING_RATING_INCLUDES_FLAT_FEE;
+  CFG.PENDING_RATING_INCLUDES_FLAT_FEE = false;
+  const res2 = E.FY27_buildForecast({ tableau: [P(ids.m, "Green", { "Product Group": "MED COURSE", "Product Name": "Step 1 Live Online" })], otc: [O(ids.m)], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  assert.notStrictEqual(res2.lines.find((l) => l.fullId.slice(0, 15) === ids.m.slice(0, 15)).segment, "Pending contract, Green rating", "switch off: Med / Allied flat fee keeps its own rule");
+  CFG.PENDING_RATING_INCLUDES_FLAT_FEE = savedFlat;
   CFG.PENDING_WEIGHT_BY_RATING = null;
 })();
 
