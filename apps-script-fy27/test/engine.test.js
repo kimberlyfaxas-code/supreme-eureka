@@ -1997,4 +1997,14 @@ function test82() {
   assert.ok(off.lines.every((l) => l.weight === 1), "off = rating weights only");
   CFG.PENDING_WEIGHT_BY_RATING = saved[0]; CFG.PENDING_WEIGHT_CAP_BY_GROUP = saved[1]; CFG.PENDING_FLAT_FEE_AGED = saved[2]; CFG.PENDING_RATING_INCLUDES_FLAT_FEE = saved[3];
 })();
+// 102. The Read Me for CSMs states the Gray / Black rules and where the pending lines are
+(function () {
+  const savedW = CFG.PENDING_WEIGHT_BY_RATING;
+  CFG.PENDING_WEIGHT_BY_RATING = { green: 1, yellow: 0.8, red: 0.25, gray: 0.45, grey: 0.45, black: 0, "default": 0.8 };
+  const txt = E.FY27_readmeLines_(CFG).map((r) => r[0]).join("\n");
+  CFG.PENDING_WEIGHT_BY_RATING = savedW;
+  assert.ok(/Gray 45%, Black 0%/.test(txt), "pending weights by rating, incl. Gray and Black: " + txt.match(/Red \d+%[^.]*/));
+  assert.ok(txt.indexOf("ACCOUNT RATING: GRAY AND BLACK") >= 0 && /Black = the client is gone/.test(txt));
+  assert.ok(txt.indexOf("'" + CFG.SHEETS.PENDING_CONTRACTS + "' tab") >= 0 && txt.indexOf("'" + CFG.SHEETS.PENDING_SUMMARY + "' tab") >= 0);
+})();
 console.log("all engine tests passed");
