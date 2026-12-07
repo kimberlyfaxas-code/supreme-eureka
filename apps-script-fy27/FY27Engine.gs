@@ -1558,8 +1558,16 @@ function FY27_buildForecast(input, cfg) {
       const rk = FY27_str_(L.rating).toLowerCase();
       const w = pendW[rk] !== undefined ? pendW[rk] : pendW["default"];
       if (w === undefined) return;
-      L.weightOverride = w;
-      L.segment = "Pending contract, " + (rk ? rk.charAt(0).toUpperCase() + rk.slice(1) : "no") + " rating";
+      let seg = "Pending contract, " + (rk ? rk.charAt(0).toUpperCase() + rk.slice(1) : "no") + " rating", ww = w;
+      const caps = cfg.PENDING_WEIGHT_CAP_BY_GROUP, cap = caps ? caps[FY27_str_(L.productGroup).toUpperCase()] : undefined;
+      if (cap !== undefined && ww > cap) { ww = cap; seg += ", capped at " + Math.round(cap * 100) + "% for " + L.productGroup; }
+      const aged = cfg.PENDING_FLAT_FEE_AGED;
+      if (aged && (cfg.FLAT_FEE_GROUPS || []).indexOf(L.productGroup) >= 0) {
+        const m = FY27_pendingAge_(L).months;
+        if (m !== "" && m >= aged.months && ww > aged.weight) { ww = aged.weight; seg += ", flat fee ended " + aged.months + "+ months before"; }
+      }
+      L.weightOverride = ww;
+      L.segment = seg;
     });
   }
   // OTC estimate per baseline row (for the Baseline Review suggestions)
@@ -2700,7 +2708,7 @@ function FY27_readmeLines_(cfg) {
     ["Captured - already booked."],
     ["Expected - we expect it to book as shown (counts " + pct("Expected") + " in the weighted forecast)."],
     ["At Risk - could happen but we are not sure (weighted). The 'Why' says what is uncertain."],
-    ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer."],
+    ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer. Two history-based limits apply after that: iHuman pending lines count at most " + Math.round((((cfg.PENDING_WEIGHT_CAP_BY_GROUP || {}).IHUMAN) || 1) * 100) + "%, and a Med / Allied flat-fee pending line whose contract ended " + ((cfg.PENDING_FLAT_FEE_AGED || {}).months || "n/a") + "+ months before the forecast month counts at " + Math.round((((cfg.PENDING_FLAT_FEE_AGED || {}).weight) || 0) * 100) + "%."],
     ["Not Expected - we do not expect it (counts $0). Picking a reason below is enough on its own to set Not Expected. Reasons: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error. At the next refresh the Forecast $ becomes $0 on its own (you do not need to clear it); the amount it was worth stays in 'Value If Booked' on the Forecast tab."],
     [""],
     ["WEIGHTED $ - the number to use for totals"],

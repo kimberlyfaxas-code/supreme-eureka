@@ -357,3 +357,11 @@ The **CSM** column on the CSM Forecast tab is now yellow (an input). When one ac
 - **Account Merges**: 21 PN accounts were added (From = the PN account, Into = the RN account). In the Nov OTC export every PN product code is on the RN account, so the PN baseline lines had no OTC contract and showed as pending. Simulated effect: pending lines 686 to 632, pending $ full $8.06M to $7.82M, forecast full -$0.21M, weighted -$0.20M. Check the Status column on that tab after the refresh; delete a row to undo one.
 
 - **Pending Contracts tab**: Parent Account is now column C, right after Account Name (it was far to the right, after Line Key). The Dashboard's pending block and the Pending Summary find the tab's columns by header, so nothing else moves. Filter the tab by Parent Account to see a whole system.
+
+## Dec 7: weights adjusted after the OTC / history review
+
+- iHuman, no cohort: 85% to 70% (iHuman kept 71% of 2025 bookings in 2026, 86% the year before).
+- New `PENDING_WEIGHT_CAP_BY_GROUP` (iHuman 70%): a pending line never counts above the cap for its product group, applied after the rating weight.
+- New `PENDING_FLAT_FEE_AGED` (13+ months, 40%): a Med / Allied flat-fee pending line whose contract ended 13 or more months before the forecast month counts at 40% at most. This catches the Poznan $400K Med flat fee (the $50K add-on beside it was already Not Expected) and a $60K Allied line of the same account.
+- Effect on the Dec 7 data (with the 35 account merges): weighted $24.15M to $23.60M, full value unchanged at $28.24M. iHuman 92% to 83% of its 2026 baseline, Med 68% to 60%, Nursing 91%, Allied 57%.
+- Left as agreed or open: Green 100 / Yellow 80 / Red 25 pending, Nursing weights. Open for management: Red 25% vs about 55% (history), and a haircut for Nursing pending 7+ months past end (history kept 11-49%).

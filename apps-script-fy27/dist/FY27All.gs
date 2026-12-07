@@ -194,6 +194,12 @@ const FY27_CFG = {
   // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray 45% and Black 15% were set from history (2026 revenue relative to Green: Gray 0.45, Black 0.13), not discussed in the meeting.
   PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.45, grey: 0.45, black: 0.15, "default": 0.80 },
   PENDING_RATING_INCLUDES_FLAT_FEE: true,
+  // Dec 7 weights review (history-based, applied after the rating weight): a pending line never counts above the cap for its product group, and a flat-fee (Med / Allied) pending
+  // line whose contract ended PENDING_FLAT_FEE_AGED.months or more before the forecast month counts at that weight at most.
+  // iHuman: accounts with ended contracts kept 36-49% of last year's bookings, and the group kept 71% overall in 2026. Aged flat fee: Med / Allied flat fees with the contract ended kept
+  // 4-40% (the largest is a single $400K Med flat fee, 13+ months past end). null = off.
+  PENDING_WEIGHT_CAP_BY_GROUP: { IHUMAN: 0.70 },
+  PENDING_FLAT_FEE_AGED: { months: 13, weight: 0.40 },
   // Tags a reviewer can put on an OTC cohort row (OTC Review tab). "remove" = left out of the forecast, the matching and the booking history, but kept (with its tag) on the review tab;
   // "note" = just a note on the tab. OTC is being replaced by another billing system, so tagging keeps what was wrong with each row.
   OTC_TAGS: [
@@ -230,7 +236,7 @@ const FY27_CFG = {
     { name: "Contract ended 4-6 months before", ended: true, endedMaxMonths: 6, weight: 0.70 },
     { name: "Contract ended 7+ months before",  ended: true,                    weight: 0.60 },
     { name: "Red rating, no cohort",            rating: "red",       weight: 0.55 },
-    { name: "iHuman, no cohort",                group: "IHUMAN",     weight: 0.85 },
+    { name: "iHuman, no cohort",                group: "IHUMAN",     weight: 0.70 },   // was 85% (Dec 7): iHuman kept 71% of 2025 bookings in 2026 (86% the year before) and dollars per account are falling
     { name: "No OTC contract data",             noContract: true,     weight: 0.90 },
     { name: "Contract covers year, no cohort",  covers: true,         weight: 0.80 }
   ],
@@ -1876,8 +1882,16 @@ function FY27_buildForecast(input, cfg) {
       const rk = FY27_str_(L.rating).toLowerCase();
       const w = pendW[rk] !== undefined ? pendW[rk] : pendW["default"];
       if (w === undefined) return;
-      L.weightOverride = w;
-      L.segment = "Pending contract, " + (rk ? rk.charAt(0).toUpperCase() + rk.slice(1) : "no") + " rating";
+      let seg = "Pending contract, " + (rk ? rk.charAt(0).toUpperCase() + rk.slice(1) : "no") + " rating", ww = w;
+      const caps = cfg.PENDING_WEIGHT_CAP_BY_GROUP, cap = caps ? caps[FY27_str_(L.productGroup).toUpperCase()] : undefined;
+      if (cap !== undefined && ww > cap) { ww = cap; seg += ", capped at " + Math.round(cap * 100) + "% for " + L.productGroup; }
+      const aged = cfg.PENDING_FLAT_FEE_AGED;
+      if (aged && (cfg.FLAT_FEE_GROUPS || []).indexOf(L.productGroup) >= 0) {
+        const m = FY27_pendingAge_(L).months;
+        if (m !== "" && m >= aged.months && ww > aged.weight) { ww = aged.weight; seg += ", flat fee ended " + aged.months + "+ months before"; }
+      }
+      L.weightOverride = ww;
+      L.segment = seg;
     });
   }
   // OTC estimate per baseline row (for the Baseline Review suggestions)
@@ -3018,7 +3032,7 @@ function FY27_readmeLines_(cfg) {
     ["Captured - already booked."],
     ["Expected - we expect it to book as shown (counts " + pct("Expected") + " in the weighted forecast)."],
     ["At Risk - could happen but we are not sure (weighted). The 'Why' says what is uncertain."],
-    ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer."],
+    ["Pending Contract - the client's contract has ended or is not in the billing system yet; a renewal is needed first. Weighted by the account's health rating (Green " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).green || 0) * 100) + "%, Yellow " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).yellow || 0) * 100) + "%, Red " + Math.round(((cfg.PENDING_WEIGHT_BY_RATING || {}).red || 0) * 100) + "%), because signing can simply take longer. Two history-based limits apply after that: iHuman pending lines count at most " + Math.round((((cfg.PENDING_WEIGHT_CAP_BY_GROUP || {}).IHUMAN) || 1) * 100) + "%, and a Med / Allied flat-fee pending line whose contract ended " + ((cfg.PENDING_FLAT_FEE_AGED || {}).months || "n/a") + "+ months before the forecast month counts at " + Math.round((((cfg.PENDING_FLAT_FEE_AGED || {}).weight) || 0) * 100) + "%."],
     ["Not Expected - we do not expect it (counts $0). Picking a reason below is enough on its own to set Not Expected. Reasons: Lost, No Revenue This Term, Non-Recurring, Adjustment or Data Error. At the next refresh the Forecast $ becomes $0 on its own (you do not need to clear it); the amount it was worth stays in 'Value If Booked' on the Forecast tab."],
     [""],
     ["WEIGHTED $ - the number to use for totals"],

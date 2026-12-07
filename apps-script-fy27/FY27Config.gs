@@ -189,6 +189,12 @@ const FY27_CFG = {
   // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray 45% and Black 15% were set from history (2026 revenue relative to Green: Gray 0.45, Black 0.13), not discussed in the meeting.
   PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.45, grey: 0.45, black: 0.15, "default": 0.80 },
   PENDING_RATING_INCLUDES_FLAT_FEE: true,
+  // Dec 7 weights review (history-based, applied after the rating weight): a pending line never counts above the cap for its product group, and a flat-fee (Med / Allied) pending
+  // line whose contract ended PENDING_FLAT_FEE_AGED.months or more before the forecast month counts at that weight at most.
+  // iHuman: accounts with ended contracts kept 36-49% of last year's bookings, and the group kept 71% overall in 2026. Aged flat fee: Med / Allied flat fees with the contract ended kept
+  // 4-40% (the largest is a single $400K Med flat fee, 13+ months past end). null = off.
+  PENDING_WEIGHT_CAP_BY_GROUP: { IHUMAN: 0.70 },
+  PENDING_FLAT_FEE_AGED: { months: 13, weight: 0.40 },
   // Tags a reviewer can put on an OTC cohort row (OTC Review tab). "remove" = left out of the forecast, the matching and the booking history, but kept (with its tag) on the review tab;
   // "note" = just a note on the tab. OTC is being replaced by another billing system, so tagging keeps what was wrong with each row.
   OTC_TAGS: [
@@ -225,7 +231,7 @@ const FY27_CFG = {
     { name: "Contract ended 4-6 months before", ended: true, endedMaxMonths: 6, weight: 0.70 },
     { name: "Contract ended 7+ months before",  ended: true,                    weight: 0.60 },
     { name: "Red rating, no cohort",            rating: "red",       weight: 0.55 },
-    { name: "iHuman, no cohort",                group: "IHUMAN",     weight: 0.85 },
+    { name: "iHuman, no cohort",                group: "IHUMAN",     weight: 0.70 },   // was 85% (Dec 7): iHuman kept 71% of 2025 bookings in 2026 (86% the year before) and dollars per account are falling
     { name: "No OTC contract data",             noContract: true,     weight: 0.90 },
     { name: "Contract covers year, no cohort",  covers: true,         weight: 0.80 }
   ],

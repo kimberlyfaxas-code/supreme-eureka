@@ -626,7 +626,7 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const red = mk({ "Rating": "Red" }, [done("2028-01-01")]);
   assert.strictEqual(red.lines[0].weight, 0.55);
   const ih = mk({ "Product Group": "IHUMAN" }, [done("2028-01-01", "IHUMAN")]);
-  assert.strictEqual(ih.lines[0].weight, 0.85);
+  assert.strictEqual(ih.lines[0].weight, 0.70);
 }
 // 38. Amount basis: "min" never exceeds the Tableau baseline; "baseline" splits the baseline across cohorts; "otc" keeps OTC
 {
@@ -1957,4 +1957,29 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const none = run(t, [], [], [{ "Line Key": "0014u000025GONE|x|y|2027-01|Forecast|1", "CSM Override": "X" }]);
   assert.strictEqual(Object.values(none.stats.overrideStatus)[0], "Not found", "a CSM change on a line that no longer exists is reported");
 }
+// 101. Dec 7 weights review: iHuman pending is capped at 70%; Med / Allied flat-fee pending lines whose contract ended 13+ months before count at 40%
+(function () {
+  const saved = [CFG.PENDING_WEIGHT_BY_RATING, CFG.PENDING_WEIGHT_CAP_BY_GROUP, CFG.PENDING_FLAT_FEE_AGED, CFG.PENDING_RATING_INCLUDES_FLAT_FEE];
+  CFG.PENDING_WEIGHT_BY_RATING = { green: 1, yellow: 0.8, red: 0.25, gray: 0.45, grey: 0.45, black: 0.15, "default": 0.8 };
+  CFG.PENDING_WEIGHT_CAP_BY_GROUP = { IHUMAN: 0.70 }; CFG.PENDING_FLAT_FEE_AGED = { months: 13, weight: 0.40 }; CFG.PENDING_RATING_INCLUDES_FLAT_FEE = true;
+  const P = (id, rating, extra) => tab(Object.assign({ "FULL ID": id, "Billing ID": "0013b00001" + id.slice(-5), "Account Name": "Acct " + id.slice(-5), "Rating": rating, "Baseline Amount - Tableau": "10000" }, extra || {}));
+  const O = (id, end, extra) => otc(Object.assign({ "Full ID": id, "Contract End Date": end, "order_estimated_start_date": "2025-01-01", "cohort_name": "Old", "order_status": "Complete", "order_actual_start_date": "2025-01-01" }, extra || {}));
+  const ids = { n: "0014u000025PNDN0001", i: "0014u000025PNDI0001", iy: "0014u000025PNDJ0001", m: "0014u000025PNDA0002", mr: "0014u000025PNDB0003" };
+  const med = { "Product Group": "MED COURSE", "Product Name": "Step 1 Live Online" }, ihu = { "Product Group": "IHUMAN", "Product Name": "iHuman" };
+  const res = E.FY27_buildForecast({
+    tableau: [P(ids.n, "Green"), P(ids.i, "Green", ihu), P(ids.iy, "Yellow", ihu), P(ids.m, "Green", med), P(ids.mr, "Green", med)],
+    otc: [O(ids.n, "2026-03-01"), O(ids.i, "2026-03-01", ihu), O(ids.iy, "2026-03-01", ihu), O(ids.m, "2025-06-01", Object.assign({ "Contract ID": "C-OLD" }, med)), O(ids.mr, "2026-06-01", Object.assign({ "Contract ID": "C-NEW" }, med))], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  const by = (id) => res.lines.find((l) => l.fullId.slice(0, 15) === id.slice(0, 15));
+  assert.strictEqual(by(ids.n).weight, 1, "Nursing Green pending is not capped");
+  assert.strictEqual(by(ids.i).weight, 0.7, "iHuman Green pending is capped at 70%"); assert.ok(/capped at 70% for IHUMAN/.test(by(ids.i).segment), by(ids.i).segment);
+  assert.strictEqual(by(ids.iy).weight, 0.7, "iHuman Yellow 80% is also capped"); 
+  const mAge = E.FY27_pendingAge_(by(ids.m)).months, mrAge = E.FY27_pendingAge_(by(ids.mr)).months;
+  assert.ok(mAge >= 13 && mrAge < 13, "ages " + mAge + " / " + mrAge);
+  assert.strictEqual(by(ids.m).weight, 0.4, "Med flat fee, contract ended 13+ months before: 40%"); assert.ok(/flat fee ended 13\+ months before/.test(by(ids.m).segment), by(ids.m).segment);
+  assert.strictEqual(by(ids.mr).weight, 1, "a younger Med pending line follows the rating");
+  CFG.PENDING_WEIGHT_CAP_BY_GROUP = null; CFG.PENDING_FLAT_FEE_AGED = null;
+  const off = E.FY27_buildForecast({ tableau: [P(ids.i, "Green", ihu), P(ids.m, "Green", med)], otc: [O(ids.i, "2026-03-01", ihu), O(ids.m, "2025-06-01", med)], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  assert.ok(off.lines.every((l) => l.weight === 1), "off = rating weights only");
+  CFG.PENDING_WEIGHT_BY_RATING = saved[0]; CFG.PENDING_WEIGHT_CAP_BY_GROUP = saved[1]; CFG.PENDING_FLAT_FEE_AGED = saved[2]; CFG.PENDING_RATING_INCLUDES_FLAT_FEE = saved[3];
+})();
 console.log("all engine tests passed");
