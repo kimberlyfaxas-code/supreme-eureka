@@ -87,16 +87,26 @@ const run = (t, o, sf, ov, adj) => E.FY27_buildForecast({ tableau: t, otc: o, sa
   assert.strictEqual(r.lines[0].rating, "Green");
 }
 
-// 3. Gray AND black still forecast OTC rebookings (existing cohorts with a code finishing their term)
+// 3. Gray still forecasts OTC rebookings (existing cohorts with a code finishing their term: the teach-out). Black is gone: nothing is expected.
 {
-  ["Gray", "Black"].forEach((rating) => {
-    const r = run(
-      [tab({ "FULL ID": "0014u000025P7Y7AAK", "Rating": rating })],
-      [otc({ "Full ID": "0014u000025P7Y7AAK", "Cohort Code (if present, then this is a rebooking)": "X" })]);
-    assert.strictEqual(r.lines[0].forecastAmount, 1000, rating);
-    assert.strictEqual(r.lines[0].bookingType, "Rebooking", rating);
-    assert.strictEqual(r.lines[0].expectation, "Expected", rating);
-  });
+  const mk = (rating) => run(
+    [tab({ "FULL ID": "0014u000025P7Y7AAK", "Rating": rating })],
+    [otc({ "Full ID": "0014u000025P7Y7AAK", "Cohort Code (if present, then this is a rebooking)": "X" })]);
+  const g = mk("Gray");
+  assert.strictEqual(g.lines[0].forecastAmount, 1000, "Gray");
+  assert.strictEqual(g.lines[0].bookingType, "Rebooking", "Gray");
+  assert.strictEqual(g.lines[0].expectation, "Expected", "Gray");
+  const b = mk("Black");
+  assert.strictEqual(b.lines[0].expectation, "Not Expected", "Black is gone");
+  assert.strictEqual(b.lines[0].forecastAmount, 0, "Black counts $0");
+  assert.strictEqual(b.lines[0].reason, "Lost");
+  assert.strictEqual(b.lines[0].weightedAmount, 0);
+  assert.strictEqual(b.lines[0].valueIfBooked, 1000, "the value stays traceable");
+  const saved = CFG.BLACK_ACCOUNTS_GONE;
+  CFG.BLACK_ACCOUNTS_GONE = false;
+  const off = mk("Black");
+  CFG.BLACK_ACCOUNTS_GONE = saved;
+  assert.strictEqual(off.lines[0].forecastAmount, 1000, "off-switch restores the old teach-out behaviour for Black");
 }
 
 // 4. CE Hub: contract covers 2027 but no upcoming cohort -> baseline line + High flag
@@ -1492,7 +1502,12 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.deepStrictEqual(h, [{ month: "2025-03", group: "MED COURSE", amount: 50 }, { month: "2026-03", group: "NURSING COURSE", amount: 800 }]);
 })();
 // 82. A partial loss inside a combined (Med) line is still a lost line; a whole-account loss is flagged separately; the bridge still closes
+// (uses the old Black teach-out rule: BLACK_ACCOUNTS_GONE is off for this test so one product can survive inside a Black account)
 (function () {
+  const savedGone = CFG.BLACK_ACCOUNTS_GONE; CFG.BLACK_ACCOUNTS_GONE = false;
+  try { test82(); } finally { CFG.BLACK_ACCOUNTS_GONE = savedGone; }
+})();
+function test82() {
   const M = (id, name, product, amt, extra) => tab(Object.assign({ "FULL ID": id, "Billing ID": "0013b00001" + id.slice(-5), "Account Name": name, "Product Group": "MED COURSE", "Product Name": product,
     "Baseline Amount - Tableau": String(amt), "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027" }, extra || {}));
   const PART = "0014u000025PART00001", FULL = "0014u000025FULL00001";
@@ -1519,7 +1534,7 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const r2 = E.FY27_buildForecast({ tableau, otc: O, salesforce: [], overrides: ov, adjustments: [], now: new Date(2026, 10, 23) }, CFG);
   const sum2 = r2.bridge.reduce((t, x) => t + x.amount, 0), w2 = r2.lines.reduce((t, l) => t + l.weightedAmount, 0);
   assert.ok(Math.abs(sum2 - w2) < 0.05, "closes with an override: " + sum2 + " vs " + w2);
-})();
+}
 // 83. OTC tags: a tagged "exclude" row leaves the forecast (and the booking history) but stays on the review list with its tag and how it was used
 (function () {
   CFG.INCLUDE_NOT_IN_TABLEAU = true; CFG.NOT_IN_TABLEAU_ACTION = "zero";

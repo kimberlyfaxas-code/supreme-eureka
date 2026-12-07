@@ -165,6 +165,11 @@ const FY27_CFG = {
   // repeat their baseline by assumption; only OTC-backed rebookings are forecast.
   IGNORE_ROSTER_CHASING_GRAY_BLACK: true,
 
+  // Dec 7: a Black-rated account is gone. Every line that has not booked yet is Not Expected ($0, reason Lost); booked orders and manual
+  // add-ons stay. Gray is the teach-out rating: those accounts still finish their existing cohorts, so only rebookings of cohorts that
+  // already exist in OTC are forecast. (The OTC-backed rebookings of Black accounts used to be forecast too.)
+  BLACK_ACCOUNTS_GONE: true,
+
   // At Risk + weighting. Lines with no OTC cohort behind them (baseline repeated by assumption) are the weakest
   // evidence: in the 2026 backtest the team zeroed about half of them. They are marked At Risk, and totals use a
   // WEIGHTED amount (Forecast Amount x weight by Forecast Category) so At Risk is not counted at full value.
@@ -191,8 +196,8 @@ const FY27_CFG = {
   // can simply take longer. Keys are lower-case ratings; "default" is used when the rating is blank or unknown. null = use the segment rules below instead.
   // Flat-fee groups (Med / Allied) use the same rating weights when PENDING_RATING_INCLUDES_FLAT_FEE is true (decided in the Dec 7 weights review: a pending contract is a
   // pending contract whatever the product group). Their old own weights (ended 40%, no contract data 50%) then no longer apply to pending lines.
-  // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray 45% and Black 15% were set from history (2026 revenue relative to Green: Gray 0.45, Black 0.13), not discussed in the meeting.
-  PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.45, grey: 0.45, black: 0.15, "default": 0.80 },
+  // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray 45% was set from history (2026 revenue relative to Green: 0.45), not discussed in the meeting. Black is 0: a Black account is gone (see BLACK_ACCOUNTS_GONE).
+  PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.45, grey: 0.45, black: 0, "default": 0.80 },
   PENDING_RATING_INCLUDES_FLAT_FEE: true,
   // Dec 7 weights review (history-based, applied after the rating weight): a pending line never counts above the cap for its product group, and a flat-fee (Med / Allied) pending
   // line whose contract ended PENDING_FLAT_FEE_AGED.months or more before the forecast month counts at that weight at most.
@@ -1892,6 +1897,18 @@ function FY27_buildForecast(input, cfg) {
       }
       L.weightOverride = ww;
       L.segment = seg;
+    });
+  }
+  /* ---- 2-00b. Black accounts are gone: nothing that has not booked is expected ---- */
+  if (cfg.BLACK_ACCOUNTS_GONE) {
+    lines.forEach(function (L) {
+      if (FY27_str_(L.rating).toLowerCase() !== "black" || L.isManual || L.status === "Booked" || L.expectation === "Not Expected") return;
+      L.expectation = "Not Expected";
+      L.forecastAmount = 0;
+      L.weightOverride = undefined;
+      L.reason = "Lost";
+      L.segment = "Black rating: account is gone";
+      L.flags.push("Black rating: account is gone, nothing expected (Gray accounts are the teach-outs)");
     });
   }
   // OTC estimate per baseline row (for the Baseline Review suggestions)

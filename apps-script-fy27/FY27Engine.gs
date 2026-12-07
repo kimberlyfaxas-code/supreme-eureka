@@ -1570,6 +1570,18 @@ function FY27_buildForecast(input, cfg) {
       L.segment = seg;
     });
   }
+  /* ---- 2-00b. Black accounts are gone: nothing that has not booked is expected ---- */
+  if (cfg.BLACK_ACCOUNTS_GONE) {
+    lines.forEach(function (L) {
+      if (FY27_str_(L.rating).toLowerCase() !== "black" || L.isManual || L.status === "Booked" || L.expectation === "Not Expected") return;
+      L.expectation = "Not Expected";
+      L.forecastAmount = 0;
+      L.weightOverride = undefined;
+      L.reason = "Lost";
+      L.segment = "Black rating: account is gone";
+      L.flags.push("Black rating: account is gone, nothing expected (Gray accounts are the teach-outs)");
+    });
+  }
   // OTC estimate per baseline row (for the Baseline Review suggestions)
   const otcEstByRow = {};
   lines.forEach(function (L) { if (L.baseRow !== "" && L.baselineAmount > 0 && L.otcEstimate !== "" && L.otcEstimate !== undefined) otcEstByRow[L.baseRow] = Number(L.otcEstimate) || 0; });

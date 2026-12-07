@@ -365,3 +365,7 @@ The **CSM** column on the CSM Forecast tab is now yellow (an input). When one ac
 - New `PENDING_FLAT_FEE_AGED` (13+ months, 40%): a Med / Allied flat-fee pending line whose contract ended 13 or more months before the forecast month counts at 40% at most. This catches the Poznan $400K Med flat fee (the $50K add-on beside it was already Not Expected) and a $60K Allied line of the same account.
 - Effect on the Dec 7 data (with the 35 account merges): weighted $24.15M to $23.60M, full value unchanged at $28.24M. iHuman 92% to 83% of its 2026 baseline, Med 68% to 60%, Nursing 91%, Allied 57%.
 - Left as agreed or open: Green 100 / Yellow 80 / Red 25 pending, Nursing weights. Open for management: Red 25% vs about 55% (history), and a haircut for Nursing pending 7+ months past end (history kept 11-49%).
+
+## Dec 7: Black accounts are gone
+
+Black-rated accounts now count $0. Every line that has not booked yet is Not Expected (reason Lost), including OTC rebookings that used to be kept as a teach-out; booked orders and manual add-ons stay. The Black pending weight is 0. Gray is the teach-out rating: those accounts still finish their existing cohorts (rebookings of cohorts that already exist in OTC), but no new cohorts are expected. Config switch: `BLACK_ACCOUNTS_GONE` (set false for the old behaviour). Effect on the offline run: about -$0.02M weighted.
