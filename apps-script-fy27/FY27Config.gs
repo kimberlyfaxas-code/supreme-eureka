@@ -186,8 +186,8 @@ const FY27_CFG = {
   // can simply take longer. Keys are lower-case ratings; "default" is used when the rating is blank or unknown. null = use the segment rules below instead.
   // Flat-fee groups (Med / Allied) use the same rating weights when PENDING_RATING_INCLUDES_FLAT_FEE is true (decided in the Dec 7 weights review: a pending contract is a
   // pending contract whatever the product group). Their old own weights (ended 40%, no contract data 50%) then no longer apply to pending lines.
-  // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray and Black were not discussed and keep their starting values.
-  PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.50, grey: 0.50, black: 0.25, "default": 0.80 },
+  // Dec 7 management review (working numbers, may change): Green 100%, Yellow 80%, Red 25%. Gray 45% and Black 15% were set from history (2026 revenue relative to Green: Gray 0.45, Black 0.13), not discussed in the meeting.
+  PENDING_WEIGHT_BY_RATING: { green: 1.00, yellow: 0.80, red: 0.25, gray: 0.45, grey: 0.45, black: 0.15, "default": 0.80 },
   PENDING_RATING_INCLUDES_FLAT_FEE: true,
   // Tags a reviewer can put on an OTC cohort row (OTC Review tab). "remove" = left out of the forecast, the matching and the booking history, but kept (with its tag) on the review tab;
   // "note" = just a note on the tab. OTC is being replaced by another billing system, so tagging keeps what was wrong with each row.
@@ -216,7 +216,7 @@ const FY27_CFG = {
     // NOTE: the "ended" and "no contract data" rules below now only apply when PENDING_RATING_INCLUDES_FLAT_FEE is false: a Med/Allied pending contract is weighted by
     // rating like every other pending contract (Dec 7). The "covers" rule (30%) is not pending and stays.
     { name: "Med/Allied flat fee, contract ended",     flatFee: true, ended: true,      weight: 0.40 },
-    { name: "Med/Allied flat fee, contract covers",    flatFee: true, covers: true,     weight: 0.30 },
+    { name: "Med/Allied flat fee, contract covers",    flatFee: true, covers: true,     weight: 0.40 },   // was 30%; the backtest measured 38% for exactly this line type and Med / Allied retention history (about 64%) says the model was too low (Dec 7)
     { name: "Med/Allied flat fee, no contract data",   flatFee: true, noContract: true, weight: 0.50 },
     // CORRECTED AS-OF BACKTEST (orders created after 1 Jan 2026 removed, so a later renewal cannot hide an ended contract): lines whose contract had
     // ended before the forecast month were kept 77% (325 lines, $4.4M), not the 27% the leaky backtest showed. By how long ago it ended: 1-3 months 86%,

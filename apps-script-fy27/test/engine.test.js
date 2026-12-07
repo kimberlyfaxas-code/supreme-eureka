@@ -613,8 +613,8 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const med = mk({ "Product Group": "MED COURSE" }, [done("2028-01-01", "MED COURSE")]);
   // the client's only Med line is its flat fee, whatever its size
   assert.strictEqual(med.lines[0].segment, "Med/Allied flat fee, contract covers");
-  assert.strictEqual(med.lines[0].weight, 0.30);
-  assert.strictEqual(med.lines[0].weightedAmount, 300);
+  assert.strictEqual(med.lines[0].weight, 0.40);
+  assert.strictEqual(med.lines[0].weightedAmount, 400);
   const ended = mk({}, [done("2026-12-01")]);
   assert.strictEqual(ended.lines[0].segment, "Contract ended 1-3 months before");   // ended 2026-12, forecast month 2027-02
   assert.strictEqual(ended.lines[0].expectation, "Pending Contract");
@@ -833,8 +833,8 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const mk = (group, amt, end) => run([tab({ "FULL ID": F, "Product Group": group, "Baseline Amount - Tableau": String(amt) })],
     [otc({ "Full ID": F, "Product Group": group, "order_status": "Complete", "order_actual_start_date": "2026-02-01", "order_estimated_start_date": "2026-02-01", "Contract End Date": end })]);
   const flatCovers = mk("MED COURSE", 120000, "2028-01-01").lines[0];
-  assert.strictEqual(flatCovers.segment, "Med/Allied flat fee, contract covers"); assert.strictEqual(flatCovers.weightedAmount, 36000);
-  const flatEnded = mk("ALLIED HEALTH COURSE", 120000, "2026-12-01").lines[0];
+  assert.strictEqual(flatCovers.segment, "Med/Allied flat fee, contract covers"); assert.strictEqual(flatCovers.weightedAmount, 48000);
+  const flatEnded = mk("ALLIED HEALTH COURSE", 120000, "2026-12-01").lines[0];   // legacy segment rules (rating weights are switched off for this test; see 73 for the rating path)
   assert.strictEqual(flatEnded.segment, "Med/Allied flat fee, contract ended"); assert.strictEqual(flatEnded.weightedAmount, 48000);
   // a small line next to the same client's big flat fee is a one-time add-on (relative, not an absolute dollar cutoff)
   const two = run([tab({ "FULL ID": F, "Product Group": "MED COURSE", "Baseline Amount - Tableau": "25000", "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027" }),
