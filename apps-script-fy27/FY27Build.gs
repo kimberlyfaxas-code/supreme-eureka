@@ -1232,6 +1232,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     kRow5[ci] = k[1]; kRow6[ci] = k[2]; if (k[4]) kRow7[ci] = k[4];
     kFmt.push([6, ci + 1, k[3]]);
   });
+  kRow7[2] = "=\"after risk weighting; \"&TEXT(B" + (11 + steps.length - 2) + ",\"$#,##0\")&\" at full value\"";   // the full-value (not weighted) forecast sits one row above the risk-weighting step in the bridge
   kRow7[12] = "=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline on lost lines\"";
   kRow7[14] = "=COUNTIFS(" + pcCrit + ")&\" lines\"";
   kRow7[16] = "=\"$\"&TEXT(SUMIFS(" + PC + "$K:$K," + pcCrit + "),\"#,##0\")&\" weighted\"";
@@ -1289,33 +1290,34 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getRange("G30").setFormula("=IFERROR(QUERY(" + BD + "$A:$P,\"select G, E, F, D, I, J where C='\"&$H$29&\"'\"&" + dClause + "&" + gClause + "&" + cClause + "&\" order by D \"&" + orderDir + "&\" limit 40 label G 'Account', E 'Product group', F 'CSM', D 'Amount', I 'Credit', J 'Category'\",1),\"Nothing in this step for this selection\")");
   sh.getRange("J31:J70").setNumberFormat("$#,##0;[Red]-$#,##0");
 
-  // pending contracts (columns L..P beside the lost-logo list; the period / group / CSM pickers apply)
-  sh.getRange("L28").setFormula("=\"Pending contracts: \"&O6&\" accounts, \"&TEXT(Q6,\"$#,##0\")&\" at full value\"").setFontWeight("bold").setFontSize(12);
-  sh.getRange("L29").setValue("Contract ended or not in OTC yet, so renewal is likely but unsigned. Weighted by the account's rating. The full list is on the Pending Contracts tab.").setFontColor("#888888").setFontSize(8);
-  sh.getRange("L30:P30").setValues([["Rating", "Lines", "Accounts", "Full value", "Weighted"]]).setFontWeight("bold").setBackground("#E7EDF6");
+  // pending contracts (columns M..Q, beside the drill-down, which fills G..L; the period / group / CSM pickers apply)
+  sh.getRange("M28").setFormula("=\"Pending contracts: \"&O6&\" accounts, \"&TEXT(Q6,\"$#,##0\")&\" at full value\"").setFontWeight("bold").setFontSize(12);
+  sh.getRange("M29").setValue("Contract ended or not in OTC yet, so renewal is likely but unsigned. Weighted by the account's rating. The full list is on the Pending Contracts tab.").setFontColor("#888888").setFontSize(8);
+  sh.getRange("M30:Q30").setValues([["Rating", "Lines", "Accounts", "Full value", "Weighted"]]).setFontWeight("bold").setBackground("#E7EDF6");
   const ratingRows = ["Green", "Yellow", "Red", "Gray", "Black"];
-  const pcBase = function (rate) { return PC + "$E:$E,\">=\"&$S$3," + PC + "$E:$E,\"<=\"&$S$4," + PC + "$C:$C,$S$5," + PC + "$A:$A,$S$6" + (rate ? "," + PC + "$G:$G,$L" + rate : ""); };
+  const pcBase = function (rate) { return PC + "$E:$E,\">=\"&$S$3," + PC + "$E:$E,\"<=\"&$S$4," + PC + "$C:$C,$S$5," + PC + "$A:$A,$S$6" + (rate ? "," + PC + "$G:$G,$M" + rate : ""); };
   const pcGrid = [];
   ratingRows.forEach(function (r, i) {
     const row = 31 + i;
     pcGrid.push([r, "=COUNTIFS(" + pcBase(row) + ")",
-      "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$O$2:$O," + PC + "$E$2:$E>=$S$3," + PC + "$E$2:$E<=$S$4,(($E$3=\"All\")+(" + PC + "$C$2:$C=$E$3))>0,(($H$3=\"All\")+(" + PC + "$A$2:$A=$H$3))>0," + PC + "$G$2:$G=$L" + row + "))),0)",
+      "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$O$2:$O," + PC + "$E$2:$E>=$S$3," + PC + "$E$2:$E<=$S$4,(($E$3=\"All\")+(" + PC + "$C$2:$C=$E$3))>0,(($H$3=\"All\")+(" + PC + "$A$2:$A=$H$3))>0," + PC + "$G$2:$G=$M" + row + "))),0)",
       "=SUMIFS(" + PC + "$I:$I," + pcBase(row) + ")", "=SUMIFS(" + PC + "$K:$K," + pcBase(row) + ")"]);
   });
-  pcGrid.push(["Other / no rating", "=B37-SUM(B31:B35)", "=C37-SUM(C31:C35)", "=D37-SUM(D31:D35)", "=E37-SUM(E31:E35)"]);
+  pcGrid.push(["Other / no rating", "=N37-SUM(N31:N35)", "=O37-SUM(O31:O35)", "=P37-SUM(P31:P35)", "=Q37-SUM(Q31:Q35)"]);
   pcGrid.push(["Total", "=COUNTIFS(" + pcBase() + ")", "=O6", "=SUMIFS(" + PC + "$I:$I," + pcBase() + ")", "=SUMIFS(" + PC + "$K:$K," + pcBase() + ")"]);
-  sh.getRange(31, 12, pcGrid.length, 5).setValues(pcGrid);
-  sh.getRange("L37:P37").setFontWeight("bold").setBackground("#F3F6FB");
-  sh.getRange("M31:N37").setNumberFormat("#,##0"); sh.getRange("O31:P37").setNumberFormat("$#,##0");
-  sh.getRange("L39").setValue("Largest pending accounts (full value)").setFontWeight("bold");
+  sh.getRange(31, 13, pcGrid.length, 5).setValues(pcGrid);
+  sh.getRange("M37:Q37").setFontWeight("bold").setBackground("#F3F6FB");
+  sh.getRange("N31:O37").setNumberFormat("#,##0"); sh.getRange("P31:Q37").setNumberFormat("$#,##0");
+  sh.getRange("M39").setValue("Largest pending accounts (full value)").setFontWeight("bold");
   const pcG = "IF($E$3=\"All\",\"\",\" and C='\"&$E$3&\"'\")", pcC = "IF($H$3=\"All\",\"\",\" and A like '\"&SUBSTITUTE($H$3,\"'\",\"%\")&\"'\")";
   const pcD = "\" where E>=date '\"&TEXT($S$3,\"yyyy-mm-dd\")&\"' and E<=date '\"&TEXT($S$4,\"yyyy-mm-dd\")&\"'\"";
-  sh.getRange("L40").setFormula("=IFERROR(QUERY(" + PC + "$A:$P,\"select B, A, count(B), sum(I), sum(K)\"&" + pcD + "&" + pcG + "&" + pcC + "&\" group by B, A order by sum(I) desc limit 25 label B 'Account', A 'CSM', count(B) 'Lines', sum(I) 'Full value', sum(K) 'Weighted'\",1),\"No pending contracts for this selection\")");
-  sh.getRange("O41:P65").setNumberFormat("$#,##0");
+  sh.getRange("M40").setFormula("=IFERROR(QUERY(" + PC + "$A:$P,\"select B, A, count(B), sum(I), sum(K)\"&" + pcD + "&" + pcG + "&" + pcC + "&\" group by B, A order by sum(I) desc limit 25 label B 'Account', A 'CSM', count(B) 'Lines', sum(I) 'Full value', sum(K) 'Weighted'\",1),\"No pending contracts for this selection\")");
+  sh.getRange("P41:Q65").setNumberFormat("$#,##0");
 
   // trends by month
   sh.getRange("A72").setValue("Monthly trend (group and CSM pickers apply; actual bookings have no CSM, so they follow the group only)").setFontWeight("bold").setFontSize(12);
-  sh.getRange("A73:J73").setValues([["Month", "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "New sales", year - 2 + " actual", year - 1 + " actual", "Lost logos $", "Booked early $"]]).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.getRange("A73:M73").setValues([["Month", "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "New sales", year - 2 + " actual", year - 1 + " actual", "Lost logos $", "Booked early $",
+    "Forecast, full value (not weighted)", year + " actual (booked)", "Actual less weighted forecast"]]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
   const gcrit = BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6";
   const trendGrid = [];
   for (let m = 0; m < 12; m++) {
@@ -1330,26 +1332,31 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
       "=SUMIFS(" + HS + "$C:$C," + HS + "$A:$A,EDATE($A" + r + ",-24)," + HS + "$B:$B,$S$5)",
       "=SUMIFS(" + HS + "$C:$C," + HS + "$A:$A,EDATE($A" + r + ",-12)," + HS + "$B:$B,$S$5)",
       "=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + mc + ")",
-      "=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Booked early (prior year)\"," + mc + ")"]);
+      "=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Booked early (prior year)\"," + mc + ")",
+      "=SUMIFS(" + BD + "$D:$D," + mc + ")-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Risk weighting\"," + mc + ")",                // full value = everything before the risk-weighting step
+      "=IF($A" + r + ">MAX(" + HS + "$A:$A),\"\",SUMIFS(" + HS + "$C:$C," + HS + "$A:$A,$A" + r + "," + HS + "$B:$B,$S$5))",               // blank until the month has booked
+      "=IF(L" + r + "=\"\",\"\",L" + r + "-C" + r + ")"]);
   }
-  sh.getRange(74, 1, 12, 10).setValues(trendGrid);
+  sh.getRange(74, 1, 12, 13).setValues(trendGrid);
   sh.getRange("A74:A85").setNumberFormat("mmm-yy");
   const sumCol = function (col) { return "=SUM(" + col + "74:" + col + "85)"; };
-  sh.getRange("A86:J86").setValues([["Total", sumCol("B"), sumCol("C"),
+  sh.getRange("A86:M86").setValues([["Total", sumCol("B"), sumCol("C"),
     "=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + BD + "$A:$A,\">=\"&DATE(" + year + ",1,1)," + BD + "$A:$A,\"<=\"&DATE(" + year + ",12,1)," + gcrit + ")/B86,\"\")",
-    "=IFERROR((C86-F86)/B86,\"\")", sumCol("F"), sumCol("G"), sumCol("H"), sumCol("I"), sumCol("J")]]).setFontWeight("bold");
-  sh.getRange("B74:C86").setNumberFormat("$#,##0"); sh.getRange("F74:J86").setNumberFormat("$#,##0;[Red]-$#,##0"); sh.getRange("D74:E86").setNumberFormat("0.0%");
+    "=IFERROR((C86-F86)/B86,\"\")", sumCol("F"), sumCol("G"), sumCol("H"), sumCol("I"), sumCol("J"), sumCol("K"), sumCol("L"),
+    "=IF(COUNT(L74:L85)=0,\"\",SUM(L74:L85)-SUMPRODUCT(--ISNUMBER(L74:L85),C74:C85))"]]).setFontWeight("bold");
+  sh.getRange("B74:C86").setNumberFormat("$#,##0"); sh.getRange("F74:M86").setNumberFormat("$#,##0;[Red]-$#,##0");
+  sh.getRange("A87").setValue("Forecast, full value = the forecast before risk weighting (the 'Forecast (full value)' row of the bridge). " + year + " actual fills in as each month books (refresh the booking crosstab); 'Actual less weighted forecast' compares only months that have booked.").setFontColor("#888888").setFontSize(8); sh.getRange("D74:E86").setNumberFormat("0.0%");
   const trend = sh.newChart().setChartType(Charts.ChartType.LINE)
-    .addRange(sh.getRange(73, 1, 13, 1)).addRange(sh.getRange(73, 3, 13, 1)).addRange(sh.getRange(73, 7, 13, 2)).setNumHeaders(1)
-    .setPosition(72, 12, 0, 0).setOption("title", "Weighted forecast vs the last two years' actual bookings (by month)")
+    .addRange(sh.getRange(73, 1, 13, 1)).addRange(sh.getRange(73, 3, 13, 1)).addRange(sh.getRange(73, 11, 13, 2)).addRange(sh.getRange(73, 8, 13, 1)).setNumHeaders(1)
+    .setPosition(72, 15, 0, 0).setOption("title", "Weighted and full-value forecast vs actual bookings (by month)")
     .setOption("width", 640).setOption("height", 320).setOption("legend", { position: "bottom" })
-    .setOption("series", { 0: { color: "#1F4E79" }, 1: { color: "#9E9E9E" }, 2: { color: "#F9A825" } }).build();
+    .setOption("series", { 0: { color: "#1F4E79" }, 1: { color: "#8FB4D9", lineDashStyle: [4, 3] }, 2: { color: "#2E7D32" }, 3: { color: "#9E9E9E" } }).build();
   sh.insertChart(trend);
 
   // by product group and by CSM (period applies; the other picker is ignored so the table shows the whole picture)
   const dim = function (startRow, title, labelCol, labels, otherCrit) {
     sh.getRange("A" + startRow).setValue(title).setFontWeight("bold").setFontSize(12);
-    sh.getRange("A" + (startRow + 1) + ":H" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos (whole accounts)", "Accounts with a lost line", "Lost $ (baseline)"]]).setFontWeight("bold").setBackground("#E7EDF6");
+    sh.getRange("A" + (startRow + 1) + ":I" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos (whole accounts)", "Accounts with a lost line", "Lost $ (baseline)", "Forecast, full value (not weighted)"]]).setFontWeight("bold").setBackground("#E7EDF6");
     const grid = [];
     labels.forEach(function (lab, i) {
       const r = startRow + 2 + i;
@@ -1367,17 +1374,18 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
         "=IFERROR(SUMIFS(" + BD + "$D:$D," + BD + "$M:$M,\"Yes\"," + base + ")/B" + r + ",\"\")",
         "=IFERROR((C" + r + "-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"New Logo\"," + base + ")-SUMIFS(" + BD + "$D:$D," + BD + "$I:$I,\"Cross Sell\"," + base + "))/B" + r + ",\"\")",
         filt(true), filt(false),
-        "=-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + base + ")"]);
+        "=-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Lost logos\"," + base + ")",
+        "=SUMIFS(" + BD + "$D:$D," + base + ")-SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Risk weighting\"," + base + ")"]);
     });
-    if (grid.length) sh.getRange(startRow + 2, 1, grid.length, 8).setValues(grid);
+    if (grid.length) sh.getRange(startRow + 2, 1, grid.length, 9).setValues(grid);
     sh.getRange("B" + (startRow + 2) + ":C" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
     sh.getRange("D" + (startRow + 2) + ":E" + (startRow + 1 + labels.length)).setNumberFormat("0.0%");
-    sh.getRange("H" + (startRow + 2) + ":H" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
+    sh.getRange("H" + (startRow + 2) + ":I" + (startRow + 1 + labels.length)).setNumberFormat("$#,##0");
   };
   dim(89, "By product group (period and CSM pickers apply)", "Product group", groups, BD + "$F:$F,$S$6");
   dim(89 + groups.length + 4, "By CSM (period and group pickers apply)", "CSM", csms, BD + "$E:$E,$S$5");
   // column widths
-  const widths = { A: 300, B: 110, C: 110, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 230, M: 110, N: 80, O: 110, P: 110, Q: 110 };
+  const widths = { A: 300, B: 110, C: 110, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 110, M: 230, N: 80, O: 110, P: 110, Q: 110 };
   Object.keys(widths).forEach(function (k) { sh.setColumnWidth(k.charCodeAt(0) - 64, widths[k]); });
   sh.setFrozenRows(3);
   sh.getRange("R2:X80").setFontColor("#999999").setFontSize(8);

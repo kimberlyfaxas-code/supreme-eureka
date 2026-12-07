@@ -288,6 +288,18 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(/\$S\$3/.test(fx) && /VLOOKUP/.test(fx), "period start / end come from the period table");
   // blocks, not cells: the dashboard used to make several hundred separate range calls (each one a round trip to Sheets)
   assert.ok(d.rangeCalls < 110, "dashboard writes in blocks (range calls: " + d.rangeCalls + ")");
+  // the drill-down list (G30, six columns wide: G..L) must not run into the pending block, or Sheets shows #REF! ("array result was not expanded")
+  const drill = (d.formulaLog || []).filter((f) => f[0] === 30 && f[1] === 7).pop();
+  assert.ok(drill, "drill-down formula at G30");
+  const drillCols = (/"select ([^"]*?) where/.exec(drill[2]) || [, ""])[1].split(",").length;
+  const pendCells = (d.formulaLog || []).filter((f) => f[0] >= 28 && /Pending contracts: |Pending Contracts'!\$A:\$P/.test(f[2]));
+  assert.ok(pendCells.length >= 2 && pendCells.every((f) => f[1] >= 7 + drillCols), "pending block starts right of the drill-down (" + drillCols + " columns): " + pendCells.map((f) => f[1]).join(","));
+  // weighted and full-value (not weighted) views, with the actuals: monthly trend columns K..M and a full-value column on the group / CSM tables
+  const atTrend = (r, c) => ((d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop() || [])[2];
+  assert.ok(/Risk weighting/.test(atTrend(74, 11) || ""), "K74: full value = everything except the risk-weighting step");
+  assert.ok(/MAX\('Dashboard History'!\$A:\$A\)/.test(atTrend(74, 12) || "") && /SUMIFS\('Dashboard History'!\$C:\$C/.test(atTrend(74, 12) || ""), "L74: this year's actual, blank until the month has booked");
+  assert.ok(/^=IF\(L74=""/.test(atTrend(74, 13) || ""), "M74: actual less weighted forecast, only for booked months");
+  assert.ok(/Risk weighting/.test(atTrend(91, 9) || atTrend(92, 9) || atTrend(93, 9) || ""), "group table has a full-value column (I)");
   // the block-written formulas still land in the right cells
   const at = (r, c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop(); return hit ? hit[2] : undefined; };
   assert.ok(/^=SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,\$A11,/.test(at(11, 2)), "B11: baseline step sums its own label");
