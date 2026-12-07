@@ -2007,4 +2007,34 @@ function test82() {
   assert.ok(txt.indexOf("ACCOUNT RATING: GRAY AND BLACK") >= 0 && /Black = the client is gone/.test(txt));
   assert.ok(txt.indexOf("'" + CFG.SHEETS.PENDING_CONTRACTS + "' tab") >= 0 && txt.indexOf("'" + CFG.SHEETS.PENDING_SUMMARY + "' tab") >= 0);
 })();
+// 103. What changed since the previous refresh: one reason per line, reasons add up to the total change, baseline moves are named
+(function () {
+  const P = (key, o) => Object.assign({ "Line Key": key, "Account Name": "Acct " + key, "CSM": "A", "Product Group": "NURSING COURSE", "Rating": "Green", "Forecast Category": "Expected", "Forecast Month": "2027-02",
+    "Forecast $ (full)": 1000, "Weight": 1, "Weighted $": 1000, "Baseline $": 1000 }, o || {});
+  const L = (key, o) => Object.assign({ key, accountName: "Acct " + key, csm: "A", productGroup: "NURSING COURSE", rating: "Green", expectation: "Expected", forecastMonth: "2027-02",
+    forecastAmount: 1000, weight: 1, weightedAmount: 1000, baselineAmount: 1000 }, o || {});
+  const prev = [P("same"), P("rate"), P("cat"), P("base"), P("amt"), P("wt"), P("mon"), P("gone", { "Weighted $": 500, "Forecast $ (full)": 500, "Baseline $": 500 })];
+  const lines = [L("same"), L("rate", { rating: "Black", expectation: "Not Expected", forecastAmount: 0, weightedAmount: 0, weight: 0 }),
+    L("cat", { expectation: "At Risk", weight: 0.8, weightedAmount: 800 }), L("base", { baselineAmount: 1500, forecastAmount: 1500, weightedAmount: 1500 }),
+    L("amt", { forecastAmount: 1200, weightedAmount: 1200 }), L("wt", { weight: 0.5, weightedAmount: 500 }), L("mon", { forecastMonth: "2027-03" }), L("new", { weightedAmount: 300, forecastAmount: 300, baselineAmount: 0 })];
+  const r = E.FY27_whatChanged_(prev, lines, 50);
+  const by = {}; r.reasons.forEach((x) => { by[x.reason] = x; });
+  assert.strictEqual(by["Rating changed"].delta, -1000); assert.strictEqual(by["Category changed"].delta, -200);
+  assert.strictEqual(by["Baseline changed"].delta, 500); assert.strictEqual(by["Baseline changed"].baseDelta, 500);
+  assert.strictEqual(by["Amount changed"].delta, 200); assert.strictEqual(by["Weight changed"].delta, -500);
+  assert.strictEqual(by["Month moved"].lines, 1); assert.strictEqual(by["Month moved"].delta, 0);
+  assert.strictEqual(by["New line"].delta, 300); assert.strictEqual(by["Dropped line"].delta, -500);
+  assert.strictEqual(r.unchanged, 1);
+  assert.strictEqual(r.reasons.reduce((t, x) => t + x.delta, 0), r.totalDelta, "reasons add up to the total");
+  assert.strictEqual(r.totalDelta, lines.reduce((t, l) => t + l.weightedAmount, 0) - prev.reduce((t, p) => t + p["Weighted $"], 0));
+  assert.strictEqual(r.movers[0].line.key, "rate", "biggest absolute weighted change first");
+  assert.ok(r.byGroup.length === 1 && r.byGroup[0].delta === r.totalDelta);
+  // an older snapshot without a Baseline $ column: no baseline reason, amount change is reported as an amount change
+  const old = prev.map((p) => { const q = Object.assign({}, p); delete q["Baseline $"]; return q; });
+  const r2 = E.FY27_whatChanged_(old, lines, 50);
+  assert.strictEqual(r2.hasBaseline, false);
+  assert.strictEqual(r2.reasons.find((x) => x.reason === "Baseline changed").lines, 0);
+  assert.strictEqual(r2.reasons.find((x) => x.reason === "Amount changed").lines, 2, "the baseline line is an amount change when the baseline was not saved");
+  assert.strictEqual(E.FY27_whatChanged_([], lines, 5).reasons.find((x) => x.reason === "New line").lines, lines.length);
+})();
 console.log("all engine tests passed");

@@ -14,6 +14,7 @@ const FY27_CFG = {
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
+    WHAT_CHANGED: "What Changed",       // what moved since the previous refresh (totals, reasons, product groups, biggest movers); rewritten every refresh
     SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
     PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
     PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
@@ -160,6 +161,7 @@ const FY27_CFG = {
   // can see later what moved and why (a rating change, a CSM override, new data). The oldest blocks are deleted once there are more than SNAPSHOT_KEEP.
   SNAPSHOT_EACH_REFRESH: true,
   SNAPSHOT_KEEP: 30,
+  WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
 
   // Gray / black accounts: ignore OTC roster-chasing cohorts (no cohort code). OTC may not know about
   // teach-outs or dropped accounts, so only rebookings of existing cohorts are used. Black accounts also do not

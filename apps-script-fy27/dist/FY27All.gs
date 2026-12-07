@@ -19,6 +19,7 @@ const FY27_CFG = {
     OTC_REVIEW: "OTC Review",
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
+    WHAT_CHANGED: "What Changed",       // what moved since the previous refresh (totals, reasons, product groups, biggest movers); rewritten every refresh
     SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
     PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
     PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
@@ -165,6 +166,7 @@ const FY27_CFG = {
   // can see later what moved and why (a rating change, a CSM override, new data). The oldest blocks are deleted once there are more than SNAPSHOT_KEEP.
   SNAPSHOT_EACH_REFRESH: true,
   SNAPSHOT_KEEP: 30,
+  WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
 
   // Gray / black accounts: ignore OTC roster-chasing cohorts (no cohort code). OTC may not know about
   // teach-outs or dropped accounts, so only rebookings of existing cohorts are used. Black accounts also do not
@@ -3037,6 +3039,63 @@ function FY27_baselineReviewRows_(baselineRows, lineReview) {
   });
 }
 
+/**
+ * What changed since the previous refresh. prevRows = the previous snapshot block as objects keyed by the Forecast Snapshots headers (Forecast Month already a "yyyy-mm" key);
+ * lines = this build's forecast lines. Every line gets ONE reason, in this order: New line, Dropped line, Rating changed, Category changed, Baseline changed (a refreshed actual),
+ * Amount changed, Weight changed, Month moved, Unchanged. Each reason's weighted $ change adds up to the total weighted change on the lines.
+ * Baseline $ is compared only when the previous snapshot had it (snapshots made before that column existed do not).
+ */
+function FY27_whatChanged_(prevRows, lines, topN) {
+  const REASONS = ["New line", "Dropped line", "Rating changed", "Category changed", "Baseline changed", "Amount changed", "Weight changed", "Month moved"];
+  const money = function (v) { return FY27_num_(v); };
+  const near = function (a, b) { return Math.abs(a - b) < 0.5; };
+  const prevBy = {};
+  (prevRows || []).forEach(function (r) { const k = FY27_str_(r["Line Key"]); if (k) prevBy[k] = r; });
+  const hasBase = (prevRows || []).some(function (r) { return r["Baseline $"] !== undefined && r["Baseline $"] !== ""; });
+  const rows = [], seen = {};
+  (lines || []).forEach(function (L) {
+    const p = prevBy[L.key]; seen[L.key] = true;
+    const now = { baseline: money(L.baselineAmount), full: money(L.forecastAmount), weighted: money(L.weightedAmount), weight: FY27_num_(L.weight), rating: FY27_str_(L.rating), category: FY27_str_(L.expectation), month: FY27_str_(L.forecastMonth) };
+    if (!p) { rows.push({ line: L, reason: "New line", prev: null, now: now, delta: now.weighted, baseDelta: hasBase ? now.baseline : 0 }); return; }
+    const prev = { baseline: p["Baseline $"] === undefined || p["Baseline $"] === "" ? null : money(p["Baseline $"]), full: money(p["Forecast $ (full)"]), weighted: money(p["Weighted $"]), weight: FY27_num_(p["Weight"]),
+      rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
+    let reason = "";
+    if (prev.rating !== now.rating) reason = "Rating changed";
+    else if (prev.category !== now.category) reason = "Category changed";
+    else if (prev.baseline !== null && !near(prev.baseline, now.baseline)) reason = "Baseline changed";
+    else if (!near(prev.full, now.full)) reason = "Amount changed";
+    else if (Math.abs(prev.weight - now.weight) > 0.0005 || !near(prev.weighted, now.weighted)) reason = "Weight changed";
+    else if (prev.month !== now.month) reason = "Month moved";
+    rows.push({ line: L, reason: reason, prev: prev, now: now, delta: now.weighted - prev.weighted, baseDelta: prev.baseline === null ? 0 : now.baseline - prev.baseline });
+  });
+  (prevRows || []).forEach(function (p) {
+    const k = FY27_str_(p["Line Key"]);
+    if (!k || seen[k]) return; seen[k] = true;
+    const prev = { baseline: p["Baseline $"] === undefined || p["Baseline $"] === "" ? null : money(p["Baseline $"]), full: money(p["Forecast $ (full)"]), weighted: money(p["Weighted $"]), weight: FY27_num_(p["Weight"]),
+      rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
+    rows.push({ line: { key: k, accountName: p["Account Name"], parentAccount: p["Parent Account"], csm: p["CSM"], productGroup: p["Product Group"] }, reason: "Dropped line", prev: prev, now: null, delta: -prev.weighted, baseDelta: prev.baseline === null ? 0 : -prev.baseline });
+  });
+  const reasons = REASONS.map(function (r) {
+    const sub = rows.filter(function (x) { return x.reason === r; });
+    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta; }, 0) };
+  });
+  const groups = {};
+  rows.forEach(function (x) {
+    const g = FY27_str_(x.line.productGroup) || "(none)";
+    const o = groups[g] = groups[g] || { group: g, prev: 0, now: 0, basePrev: 0, baseNow: 0 };
+    if (x.prev) { o.prev += x.prev.weighted; o.basePrev += x.prev.baseline === null ? 0 : x.prev.baseline; }
+    if (x.now) { o.now += x.now.weighted; o.baseNow += x.now.baseline; }
+  });
+  const byGroup = Object.keys(groups).sort().map(function (g) { const o = groups[g]; return { group: g, prev: o.prev, now: o.now, delta: o.now - o.prev, basePrev: o.basePrev, baseNow: o.baseNow }; });
+  const movers = rows.filter(function (x) { return x.reason && (Math.abs(x.delta) >= 0.5 || Math.abs(x.baseDelta) >= 0.5 || x.reason === "Rating changed" || x.reason === "Category changed"); })
+    .sort(function (a, b) { return Math.abs(b.delta) - Math.abs(a.delta) || Math.abs(b.baseDelta) - Math.abs(a.baseDelta); }).slice(0, topN === undefined ? 40 : topN);
+  return {
+    hasBaseline: hasBase, reasons: reasons, byGroup: byGroup, movers: movers,
+    changed: rows.filter(function (x) { return x.reason; }).length, unchanged: rows.filter(function (x) { return !x.reason; }).length,
+    totalDelta: rows.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: rows.reduce(function (t, x) { return t + x.baseDelta; }, 0)
+  };
+}
+
 /** The "Read Me" tab text for CSMs. */
 function FY27_readmeLines_(cfg) {
   const w = cfg.WEIGHTS || {};
@@ -3122,7 +3181,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }
 
@@ -3350,6 +3409,8 @@ function FY27_runOnce_() {
     FY27_writeOtcTagStatus_(otcTagSheet, result.stats.otcTagStatus);
     FY27_writeBaselineTagStatus_(tagSheet, result.stats.baselineTagStatus);
     T.mark("loss check + status columns");
+    try { FY27_writeWhatChanged_(ss, result); } catch (wcErr) { ss.toast("What Changed skipped: " + wcErr.message, "FY27 Forecast", 8); }
+    T.mark("what changed");
     try { FY27_appendRunLog_(ss, result, T.summary()); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
     try { FY27_appendSnapshot_(ss, result); } catch (snapErr) { ss.toast("Forecast snapshot skipped: " + snapErr.message, "FY27 Forecast", 8); }
     T.mark("snapshot");
@@ -3813,6 +3874,103 @@ function FY27_appendRunLog_(ss, result, timings) {
 }
 
 /**
+ * What Changed tab: this build against the previous refresh. Totals come from the last Run Log row (so the baseline moving as actuals are refreshed shows up), the
+ * reasons / product groups / biggest movers from the last block on the Forecast Snapshots tab. Call it BEFORE the Run Log row and the snapshot of this build are appended.
+ * Rewritten every refresh: the history stays on the Run Log and Forecast Snapshots tabs.
+ */
+function FY27_writeWhatChanged_(ss, result) {
+  const cfg = FY27_CFG, s = result.stats, year = cfg.FORECAST_YEAR - 1;
+  const ym = function (m) { return year + "-" + (m < 10 ? "0" : "") + m; };
+  const sumMonth = function (key) { return (result.baselineRows || []).filter(function (b) { return b.baseMonth === key && b.state !== "Removed from baseline"; }).reduce(function (t, b) { return t + (Number(b.amount) || 0); }, 0); };
+  const pend = (result.lines || []).filter(function (L) { return L.expectation === "Pending Contract"; });
+  // measure, Run Log header, money?, value now
+  const measures = [
+    ["Baseline $ (what clients booked in " + year + ")", "Baseline $", true, s.baseline.tableau + s.baseline.adjustmentsTab],
+    ["Baseline $, " + ym(10), "Baseline $ " + ym(10), true, sumMonth(ym(10))],
+    ["Baseline $, " + ym(11), "Baseline $ " + ym(11), true, sumMonth(ym(11))],
+    ["Baseline $, " + ym(12), "Baseline $ " + ym(12), true, sumMonth(ym(12))],
+    ["Forecast lines", "Forecast lines", false, s.lines],
+    ["Forecast $ (full value)", "Forecast $ (full)", true, s.total],
+    ["Weighted forecast $", "Weighted $", true, s.totalWeighted],
+    ["Pending contract $ (weighted)", "Pending $ (weighted)", true, pend.reduce(function (t, L) { return t + FY27_num_(L.weightedAmount); }, 0)]
+  ];
+  const log = ss.getSheetByName(cfg.SHEETS.RUN_LOG);
+  let prevLog = null, prevBuilt = "";
+  if (log && log.getLastRow() >= 2) {
+    const nCol = Math.max(log.getLastColumn(), 1);
+    const hdr = log.getRange(1, 1, 1, nCol).getValues()[0], vals = log.getRange(log.getLastRow(), 1, 1, nCol).getValues()[0];
+    prevLog = {}; hdr.forEach(function (h, i) { prevLog[h] = vals[i]; });
+    prevBuilt = vals[0];
+  }
+  // the previous snapshot block (the last stamp on the Forecast Snapshots tab)
+  let prevRows = [], prevStamp = "";
+  const snap = ss.getSheetByName(cfg.SHEETS.SNAPSHOTS);
+  if (snap && snap.getLastRow() >= 2) {
+    const lastRow = snap.getLastRow(), nCol = Math.max(snap.getLastColumn(), 1);
+    const stamps = snap.getRange(2, 1, lastRow - 1, 1).getValues();
+    prevStamp = stamps[stamps.length - 1][0];
+    let from = stamps.length - 1;
+    while (from > 0 && stamps[from - 1][0] === prevStamp) from--;
+    const hdr = snap.getRange(1, 1, 1, nCol).getValues()[0];
+    prevRows = snap.getRange(from + 2, 1, stamps.length - from, nCol).getValues().map(function (r) {
+      const o = {}; hdr.forEach(function (h, i) { const v = r[i]; o[h] = v instanceof Date ? v.getFullYear() + "-" + (v.getMonth() < 9 ? "0" : "") + (v.getMonth() + 1) : v; }); return o;
+    });
+  }
+  const sh = ss.getSheetByName(cfg.SHEETS.WHAT_CHANGED) || ss.insertSheet(cfg.SHEETS.WHAT_CHANGED);
+  FY27_clearSheet_(sh, false);
+  const W = 12, pad = function (r) { const o = r.slice(); while (o.length < W) o.push(""); return o; };
+  const out = [], style = { title: [], head: [], money: [], count: [], pct: [] };
+  const add = function (r) { out.push(pad(r)); return out.length; };
+  const nowLabel = Utilities.formatDate(new Date(), (typeof ss.getSpreadsheetTimeZone === "function" && ss.getSpreadsheetTimeZone()) || Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm");
+  style.title.push(add(["What changed since the last refresh"]));
+  add([prevLog || prevStamp
+    ? "Compared with the refresh built " + (prevBuilt instanceof Date ? Utilities.formatDate(prevBuilt, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm") : (prevBuilt || prevStamp)) + ". This build: " + nowLabel + ". Updated every refresh; the history is on the Run Log and Forecast Snapshots tabs."
+    : "No earlier refresh to compare with yet. From the next refresh this tab shows what moved. This build: " + nowLabel + "."]);
+  add([""]);
+  style.head.push(add(["Totals", "Previous", "Now", "Change"]));
+  measures.forEach(function (m) {
+    const r = add([m[0], prevLog && prevLog[m[1]] !== undefined && prevLog[m[1]] !== "" ? FY27_num_(prevLog[m[1]]) : "", m[3], prevLog && prevLog[m[1]] !== undefined && prevLog[m[1]] !== "" ? m[3] - FY27_num_(prevLog[m[1]]) : ""]);
+    (m[2] ? style.money : style.count).push(r);
+  });
+  add([""]);
+  const wc = FY27_whatChanged_(prevRows, result.lines || [], cfg.WHAT_CHANGED_MOVERS);
+  if (!prevRows.length) {
+    add(["No earlier snapshot to compare lines with yet. The next refresh will list what changed, by reason, product group and account."]);
+  } else {
+    style.head.push(add(["Why the weighted forecast moved", "Lines", "Weighted $ change", "Baseline $ change", "What it means"]));
+    const mean = {
+      "New line": "A line that was not in the last refresh (new OTC cohort, new account, merge)", "Dropped line": "A line that was in the last refresh and is gone (merge, removed data)",
+      "Rating changed": "The account's health rating changed, so its weight changed", "Category changed": "Expected / At Risk / Pending / Not Expected changed (CSM change or new data)",
+      "Baseline changed": wc.hasBaseline ? "The baseline $ changed, usually a refreshed actual" : "(needs one more refresh: the last snapshot has no baseline column)",
+      "Amount changed": "The forecast $ changed with the same rating and category", "Weight changed": "Only the weight changed (a rule or rating-based weight)", "Month moved": "Only the forecast month changed; the $ did not"
+    };
+    wc.reasons.forEach(function (x) { const r = add([x.reason, x.lines, x.delta, x.reason === "Baseline changed" && !wc.hasBaseline ? "" : x.baseDelta, mean[x.reason]]); style.count.push([r, 2]); style.money.push([r, 3], [r, 4]); });
+    const tot = add(["Total change on the lines", wc.changed + " changed, " + wc.unchanged + " unchanged", wc.totalDelta, wc.hasBaseline ? wc.baseDelta : ""]);
+    style.money.push([tot, 3], [tot, 4]);
+    add([""]);
+    style.head.push(add(["By product group", "Weighted $ previous", "Weighted $ now", "Change", "Baseline $ previous", "Baseline $ now", "Baseline change"]));
+    wc.byGroup.forEach(function (g) { const r = add([g.group, g.prev, g.now, g.delta, wc.hasBaseline ? g.basePrev : "", g.baseNow, wc.hasBaseline ? g.baseNow - g.basePrev : ""]); [2, 3, 4, 5, 6, 7].forEach(function (c) { style.money.push([r, c]); }); });
+    add([""]);
+    style.head.push(add(["Biggest movers (up to " + cfg.WHAT_CHANGED_MOVERS + ")", "CSM", "Product Group", "Reason", "Rating before", "Rating now", "Category before", "Category now", "Weighted $ before", "Weighted $ now", "Change", "Baseline $ change"]));
+    wc.movers.forEach(function (x) {
+      const r = add([x.line.accountName, x.line.csm || "", x.line.productGroup || "", x.reason, x.prev ? x.prev.rating : "", x.now ? x.now.rating : "", x.prev ? x.prev.category : "", x.now ? x.now.category : "",
+        x.prev ? x.prev.weighted : 0, x.now ? x.now.weighted : 0, x.delta, x.reason === "Baseline changed" || wc.hasBaseline ? x.baseDelta : ""]);
+      [9, 10, 11, 12].forEach(function (c) { style.money.push([r, c]); });
+    });
+  }
+  sh.getRange(1, 1, out.length, W).setValues(out);
+  style.title.forEach(function (r) { sh.getRange(r, 1).setFontWeight("bold").setFontSize(14); });
+  style.head.forEach(function (r) { sh.getRange(r, 1, 1, W).setFontWeight("bold").setBackground("#E7EDF6"); });
+  const fmt = [];
+  style.money.forEach(function (m) { if (typeof m === "number") { [2, 3, 4].forEach(function (c) { fmt.push([m, c, "$#,##0;[Red]-$#,##0"]); }); } else fmt.push([m[0], m[1], "$#,##0;[Red]-$#,##0"]); });
+  style.count.forEach(function (m) { if (typeof m === "number") { [2, 3, 4].forEach(function (c) { fmt.push([m, c, "#,##0"]); }); } else fmt.push([m[0], m[1], "#,##0"]); });
+  if (fmt.length) FY27_applyFormats_(sh, fmt);
+  FY27_setWidths_(sh, [300, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130]);
+  sh.setFrozenRows(1);
+  return wc;
+}
+
+/**
  * Forecast Snapshots tab: every refresh appends one block of rows, one per forecast line, stamped with the build time (text, to the second). Nothing on it is
  * recalculated, so it is the record of what the forecast said at each refresh: filter or QUERY two stamps to see which accounts changed rating, category,
  * month or weighted $. The oldest blocks are deleted once there are more than SNAPSHOT_KEEP. Returns the number of rows written.
@@ -3823,16 +3981,17 @@ function FY27_appendSnapshot_(ss, result) {
   const lines = result.lines || [];
   if (!lines.length) return 0;
   const header = ["Snapshot", "Line Key", "CSM", "Account Name", "Parent Account", "Product Group", "Product Name", "Rating", "Forecast Category", "Not Expected Reason", "Forecast Month",
-    "Forecast $ (full)", "Weight", "Weighted $", "Weight Basis", "Full ID"];
+    "Forecast $ (full)", "Weight", "Weighted $", "Weight Basis", "Full ID", "Baseline $"];
   const tz = (typeof ss.getSpreadsheetTimeZone === "function" && ss.getSpreadsheetTimeZone()) || Session.getScriptTimeZone();
   const stamp = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss");
   const val = function (v) { return v === undefined || v === null ? "" : v; };
   const rows = lines.map(function (L) {
     return [stamp, val(L.key), val(L.csm), val(L.accountName), val(L.parentAccount), val(L.productGroup), val(L.productName), val(L.rating), val(L.expectation), val(L.reason),
-      L.forecastMonth ? FY27_monthToDate_(L.forecastMonth) : "", FY27_num_(L.forecastAmount), val(L.weight), FY27_num_(L.weightedAmount), val(L.segment), val(L.fullId)];
+      L.forecastMonth ? FY27_monthToDate_(L.forecastMonth) : "", FY27_num_(L.forecastAmount), val(L.weight), FY27_num_(L.weightedAmount), val(L.segment), val(L.fullId), FY27_num_(L.baselineAmount)];
   });
   const sh = ss.getSheetByName(cfg.SHEETS.SNAPSHOTS) || ss.insertSheet(cfg.SHEETS.SNAPSHOTS);
   if (sh.getLastRow() < 1) { sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); sh.setFrozenRows(1); }
+  else if (sh.getLastColumn() < header.length) sh.getRange(1, header.length).setValue(header[header.length - 1]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);   // a snapshot tab made before the Baseline $ column
   const next = Math.max(sh.getLastRow(), 1) + 1, last = next + rows.length - 1;
   if (sh.getMaxRows() < last) sh.insertRowsAfter(sh.getMaxRows(), last - sh.getMaxRows());
   sh.getRange(next, 1, rows.length, 1).setNumberFormat("@");                       // keep the stamp as text: Sheets would turn it into a date
@@ -3841,6 +4000,7 @@ function FY27_appendSnapshot_(ss, result) {
   sh.getRange(next, 12, rows.length, 1).setNumberFormat("$#,##0");
   sh.getRange(next, 13, rows.length, 1).setNumberFormat("0%");
   sh.getRange(next, 14, rows.length, 1).setNumberFormat("$#,##0");
+  sh.getRange(next, 17, rows.length, 1).setNumberFormat("$#,##0");
   // keep the newest SNAPSHOT_KEEP blocks: blocks are contiguous, so the oldest are the first rows
   const keep = Math.max(1, Number(cfg.SNAPSHOT_KEEP) || 30);
   const stamps = sh.getRange(2, 1, last - 1, 1).getValues();

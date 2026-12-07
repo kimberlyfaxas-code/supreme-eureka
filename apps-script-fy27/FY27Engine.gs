@@ -2702,6 +2702,63 @@ function FY27_baselineReviewRows_(baselineRows, lineReview) {
   });
 }
 
+/**
+ * What changed since the previous refresh. prevRows = the previous snapshot block as objects keyed by the Forecast Snapshots headers (Forecast Month already a "yyyy-mm" key);
+ * lines = this build's forecast lines. Every line gets ONE reason, in this order: New line, Dropped line, Rating changed, Category changed, Baseline changed (a refreshed actual),
+ * Amount changed, Weight changed, Month moved, Unchanged. Each reason's weighted $ change adds up to the total weighted change on the lines.
+ * Baseline $ is compared only when the previous snapshot had it (snapshots made before that column existed do not).
+ */
+function FY27_whatChanged_(prevRows, lines, topN) {
+  const REASONS = ["New line", "Dropped line", "Rating changed", "Category changed", "Baseline changed", "Amount changed", "Weight changed", "Month moved"];
+  const money = function (v) { return FY27_num_(v); };
+  const near = function (a, b) { return Math.abs(a - b) < 0.5; };
+  const prevBy = {};
+  (prevRows || []).forEach(function (r) { const k = FY27_str_(r["Line Key"]); if (k) prevBy[k] = r; });
+  const hasBase = (prevRows || []).some(function (r) { return r["Baseline $"] !== undefined && r["Baseline $"] !== ""; });
+  const rows = [], seen = {};
+  (lines || []).forEach(function (L) {
+    const p = prevBy[L.key]; seen[L.key] = true;
+    const now = { baseline: money(L.baselineAmount), full: money(L.forecastAmount), weighted: money(L.weightedAmount), weight: FY27_num_(L.weight), rating: FY27_str_(L.rating), category: FY27_str_(L.expectation), month: FY27_str_(L.forecastMonth) };
+    if (!p) { rows.push({ line: L, reason: "New line", prev: null, now: now, delta: now.weighted, baseDelta: hasBase ? now.baseline : 0 }); return; }
+    const prev = { baseline: p["Baseline $"] === undefined || p["Baseline $"] === "" ? null : money(p["Baseline $"]), full: money(p["Forecast $ (full)"]), weighted: money(p["Weighted $"]), weight: FY27_num_(p["Weight"]),
+      rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
+    let reason = "";
+    if (prev.rating !== now.rating) reason = "Rating changed";
+    else if (prev.category !== now.category) reason = "Category changed";
+    else if (prev.baseline !== null && !near(prev.baseline, now.baseline)) reason = "Baseline changed";
+    else if (!near(prev.full, now.full)) reason = "Amount changed";
+    else if (Math.abs(prev.weight - now.weight) > 0.0005 || !near(prev.weighted, now.weighted)) reason = "Weight changed";
+    else if (prev.month !== now.month) reason = "Month moved";
+    rows.push({ line: L, reason: reason, prev: prev, now: now, delta: now.weighted - prev.weighted, baseDelta: prev.baseline === null ? 0 : now.baseline - prev.baseline });
+  });
+  (prevRows || []).forEach(function (p) {
+    const k = FY27_str_(p["Line Key"]);
+    if (!k || seen[k]) return; seen[k] = true;
+    const prev = { baseline: p["Baseline $"] === undefined || p["Baseline $"] === "" ? null : money(p["Baseline $"]), full: money(p["Forecast $ (full)"]), weighted: money(p["Weighted $"]), weight: FY27_num_(p["Weight"]),
+      rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
+    rows.push({ line: { key: k, accountName: p["Account Name"], parentAccount: p["Parent Account"], csm: p["CSM"], productGroup: p["Product Group"] }, reason: "Dropped line", prev: prev, now: null, delta: -prev.weighted, baseDelta: prev.baseline === null ? 0 : -prev.baseline });
+  });
+  const reasons = REASONS.map(function (r) {
+    const sub = rows.filter(function (x) { return x.reason === r; });
+    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta; }, 0) };
+  });
+  const groups = {};
+  rows.forEach(function (x) {
+    const g = FY27_str_(x.line.productGroup) || "(none)";
+    const o = groups[g] = groups[g] || { group: g, prev: 0, now: 0, basePrev: 0, baseNow: 0 };
+    if (x.prev) { o.prev += x.prev.weighted; o.basePrev += x.prev.baseline === null ? 0 : x.prev.baseline; }
+    if (x.now) { o.now += x.now.weighted; o.baseNow += x.now.baseline; }
+  });
+  const byGroup = Object.keys(groups).sort().map(function (g) { const o = groups[g]; return { group: g, prev: o.prev, now: o.now, delta: o.now - o.prev, basePrev: o.basePrev, baseNow: o.baseNow }; });
+  const movers = rows.filter(function (x) { return x.reason && (Math.abs(x.delta) >= 0.5 || Math.abs(x.baseDelta) >= 0.5 || x.reason === "Rating changed" || x.reason === "Category changed"); })
+    .sort(function (a, b) { return Math.abs(b.delta) - Math.abs(a.delta) || Math.abs(b.baseDelta) - Math.abs(a.baseDelta); }).slice(0, topN === undefined ? 40 : topN);
+  return {
+    hasBaseline: hasBase, reasons: reasons, byGroup: byGroup, movers: movers,
+    changed: rows.filter(function (x) { return x.reason; }).length, unchanged: rows.filter(function (x) { return !x.reason; }).length,
+    totalDelta: rows.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: rows.reduce(function (t, x) { return t + x.baseDelta; }, 0)
+  };
+}
+
 /** The "Read Me" tab text for CSMs. */
 function FY27_readmeLines_(cfg) {
   const w = cfg.WEIGHTS || {};
@@ -2787,6 +2844,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }

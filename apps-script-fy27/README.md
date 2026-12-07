@@ -373,3 +373,13 @@ Black-rated accounts now count $0. Every line that has not booked yet is Not Exp
 ## Dec 7: forecast snapshots
 
 Every refresh now appends one block of rows to a **Forecast Snapshots** tab: one row per forecast line with the build time (text, to the second), CSM, account, parent, product group and name, rating, category, reason, forecast month, full $, weight, weighted $, weight basis and Full ID. Use it to see what moved between two refreshes (a rating change, a CSM override, new data): filter the Snapshot column to two stamps, or put the two stamps in cells and compare with SUMIFS / QUERY by Line Key. The tab is append-only; the oldest blocks are deleted once there are more than `SNAPSHOT_KEEP` (30). `SNAPSHOT_EACH_REFRESH: false` turns it off. Each block is about 2,800 rows, so 30 snapshots is about 85,000 rows; the write adds a few seconds to a refresh, and a failure here only shows a toast, it never stops the refresh. The first snapshot is written at the first refresh after this version is pasted; earlier refreshes cannot be rebuilt.
+
+## Dec 7: What Changed tab
+
+Each refresh now writes a **What Changed** tab comparing this build with the previous one (it is rewritten every refresh; the history stays on the Run Log and Forecast Snapshots tabs). It has four blocks:
+- **Totals** (previous, now, change), from the last Run Log row: baseline $ in total and for Oct / Nov / Dec of the prior year (so a refresh of actuals shows the baseline growing), forecast lines, full and weighted forecast, weighted pending.
+- **Why the weighted forecast moved**: every line gets one reason - New line, Dropped line, Rating changed, Category changed, Baseline changed (a refreshed actual), Amount changed, Weight changed, Month moved - and the reasons add up to the total change on the lines.
+- **By product group**: weighted and baseline $, previous and now.
+- **Biggest movers**: the lines with the largest weighted change (`WHAT_CHANGED_MOVERS`, 40), with rating and category before and after.
+
+The line comparison uses the last block on the Forecast Snapshots tab, so the first refresh after this version only shows totals and the next one shows lines. Snapshots now carry a Baseline $ column; a snapshot made before it existed is compared without the "Baseline changed" reason (a baseline change then shows as an amount change). The tab is built before this refresh's Run Log row and snapshot are added, so it always compares with the refresh before.

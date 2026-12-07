@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -291,11 +291,11 @@ assert.strictEqual(ovWrites.length, 0);
     { key: "k1", csm: "A", accountName: "Acme", parentAccount: "Acme Sys", productGroup: "NURSING COURSE", productName: "RN", rating: "Green", expectation: "Expected", reason: "", forecastMonth: "2027-02", forecastAmount: 1000, weight: 1, weightedAmount: 1000, segment: "", fullId: "0014u000025AAAA" },
     { key: "k2", csm: "", accountName: "Gone U", productGroup: "MED COURSE", rating: "Black", expectation: "Not Expected", reason: "Lost", forecastMonth: "", forecastAmount: 0, weight: 0, weightedAmount: 0 }];
   const store = []; let maxRows = 5, deleted = 0, numFmt = [];
-  const snap = { writes: [], getLastRow: () => 1 + store.length, getMaxRows: () => maxRows, insertRowsAfter: (_, n) => { maxRows += n; }, setFrozenRows() { return snap; },
+  const snap = { writes: [], getLastRow: () => 1 + store.length, getLastColumn: () => 17, getMaxRows: () => maxRows, insertRowsAfter: (_, n) => { maxRows += n; }, setFrozenRows() { return snap; },
     deleteRows: (start, n) => { assert.strictEqual(start, 2); store.splice(0, n); deleted += n; },
     getRange: (r, c, nr, nc) => ({
-      setValues(vals) { if (r === 1) return this; assert.strictEqual(r, 2 + store.length, "appends below the last row"); vals.forEach((v) => { assert.strictEqual(v.length, 16); store.push(v); }); return this; },
-      setNumberFormat(f) { numFmt.push([c, f]); return this; }, setFontWeight() { return this; }, setBackground() { return this; }, setWrap() { return this; },
+      setValues(vals) { if (r === 1) return this; assert.strictEqual(r, 2 + store.length, "appends below the last row"); vals.forEach((v) => { assert.strictEqual(v.length, 17); store.push(v); }); return this; },
+      setNumberFormat(f) { numFmt.push([c, f]); return this; }, setValue() { return this; }, setFontWeight() { return this; }, setBackground() { return this; }, setWrap() { return this; },
       getValues() { assert.strictEqual(c, 1); return store.slice(r - 2, r - 2 + nr).map((v) => [v[0]]); } }) };
   const sst = { getSheetByName: () => snap, insertSheet: () => snap };
   const saved = Utilities.formatDate, savedKeep = CFG.SNAPSHOT_KEEP;
@@ -316,6 +316,34 @@ assert.strictEqual(ovWrites.length, 0);
   CFG.SNAPSHOT_EACH_REFRESH = false;
   assert.strictEqual(api.FY27_appendSnapshot_(sst, { lines }), 0, "off-switch");
   CFG.SNAPSHOT_EACH_REFRESH = true; CFG.SNAPSHOT_KEEP = savedKeep; Utilities.formatDate = saved;
+}
+
+// What Changed: compares this build with the last Run Log row and the last Forecast Snapshots block
+{
+  const mk = (name, header, rows) => { const sh = makeSheet(name); sh.getLastRow = () => 1 + rows.length; sh.getLastColumn = () => header.length;
+    sh.readValues = (r, c, nr, nc) => { const all = [header].concat(rows); return all.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)); }; sheets[name] = sh; return sh; };
+  const snapHdr = ["Snapshot", "Line Key", "CSM", "Account Name", "Parent Account", "Product Group", "Product Name", "Rating", "Forecast Category", "Not Expected Reason", "Forecast Month", "Forecast $ (full)", "Weight", "Weighted $", "Weight Basis", "Full ID", "Baseline $"];
+  const sRow = (stamp, key, rating, cat, wt, base) => [stamp, key, "A", "Acct " + key, "", "NURSING COURSE", "", rating, cat, "", new Date(2027, 1, 1), 1000, 1, wt, "", "", base];
+  mk(CFG.SHEETS.SNAPSHOTS, snapHdr, [sRow("old", "z", "Green", "Expected", 9, 9), sRow("2026-12-07 17:38:00", "a", "Green", "Expected", 1000, 800), sRow("2026-12-07 17:38:00", "b", "Green", "Expected", 1000, 1000)]);
+  mk(CFG.SHEETS.RUN_LOG, ["Built", "Baseline $", "Forecast lines", "Forecast $ (full)", "Weighted $", "Pending $ (weighted)"], [[new Date(2026, 11, 7, 17, 38), 1800, 2, 2000, 2000, 0]]);
+  delete sheets[CFG.SHEETS.WHAT_CHANGED];
+  const lines = [{ key: "a", accountName: "Acct a", csm: "A", productGroup: "NURSING COURSE", rating: "Green", expectation: "Expected", forecastMonth: "2027-02", forecastAmount: 1200, weight: 1, weightedAmount: 1200, baselineAmount: 1200 },
+    { key: "b", accountName: "Acct b", csm: "A", productGroup: "NURSING COURSE", rating: "Black", expectation: "Not Expected", forecastMonth: "2027-02", forecastAmount: 0, weight: 0, weightedAmount: 0, baselineAmount: 1000 }];
+  const result = { lines, stats: { baseline: { tableau: 2200, adjustmentsTab: 0 }, lines: 2, total: 1200, totalWeighted: 1200 }, baselineRows: [] };
+  const wc = api.FY27_writeWhatChanged_(ss, result);
+  const sh = sheets[CFG.SHEETS.WHAT_CHANGED];
+  assert.ok(sh && sh.writes.length >= 1, "the tab is written");
+  const grid = sh.grids[0].vals, flat = grid.map((r) => r.join("|")).join("\n");
+  assert.ok(/Compared with the refresh built 2026-12-07 17:38/.test(flat) || /Compared with the refresh built/.test(flat), "says what it was compared with");
+  assert.ok(/Baseline \$ \(what clients booked in 2026\)\|1800\|2200\|400/.test(flat), "baseline total moved from the last Run Log row: " + flat.slice(0, 400));
+  assert.ok(/Rating changed\|1\|-1000/.test(flat), "the Green to Black line is a rating change");
+  assert.ok(/Baseline changed\|1\|200\|400/.test(flat), "a line whose baseline grew is named as a baseline change");
+  assert.strictEqual(wc.totalDelta, 200 - 1000);
+  assert.ok(/Biggest movers/.test(flat) && /Acct b/.test(flat));
+  // no earlier refresh at all: still writes, with a note
+  delete sheets[CFG.SHEETS.WHAT_CHANGED]; delete sheets[CFG.SHEETS.SNAPSHOTS]; delete sheets[CFG.SHEETS.RUN_LOG];
+  api.FY27_writeWhatChanged_(ss, result);
+  assert.ok(/No earlier refresh to compare/.test(sheets[CFG.SHEETS.WHAT_CHANGED].grids[0].vals.map((r) => r.join("|")).join("\n")));
 }
 
 // dashboard: data tabs + formulas + charts
