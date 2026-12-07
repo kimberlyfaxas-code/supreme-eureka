@@ -136,6 +136,12 @@ api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
     assert.ok(psf.length > 40, "summary is formulas (" + psf.length + ")");
     assert.ok(psf.every((f) => !/#REF|undefined|NaN/.test(f)), "no broken pieces in the summary formulas");
     assert.ok(psf.some((f) => /UNIQUE\(FILTER/.test(f)), "accounts are counted distinct");
+    assert.ok(psf.filter((f) => /\$H\$3/.test(f)).length > 40, "the parent-account picker (H3) is part of every slice");
+    assert.ok(psf.filter((f) => /QUERY\(/.test(f)).every((f) => /\$H\$3/.test(f)), "the top lists follow the parent picker");
+    assert.strictEqual(ps.cells["3,7"], "Parent account", "picker label");
+    assert.strictEqual(ps.cells["3,8"], "All", "picker starts on All");
+    assert.ok(ps.hidden.indexOf(14) >= 0, "the helper column holding the parent list is hidden");
+    assert.ok((ps.grids || []).some((g) => g.c === 14 && g.vals[0][0] === "All" && g.vals.length > 1), "parent list written to the helper column, All first");
     assert.ok(psf.some((f) => /'Pending Contracts'!\$T\$2:\$T\$\d+/.test(f)), "age bucket is read from its column on the Pending Contracts tab");
     psf.filter((f) => /QUERY\(/.test(f)).forEach((f) => {
       const rng = /'Pending Contracts'!\$A:\$([A-Z]+)/.exec(f);

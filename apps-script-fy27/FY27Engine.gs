@@ -2574,7 +2574,7 @@ function FY27_pendingRows_(lines) {
   };
   const rows = sorted.map(function (L) {
     const age = FY27_pendingAge_(L), fl = L.flags || [];
-    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
+    const v = Object.assign({}, L, { why: whyOf(L), parentAccount: L.parentAccount || "(no parent)", csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
       csmNote: fl.filter(function (f) { return /^Note: /.test(f); }).map(function (f) { return f.slice(6); }).join(" | "),
       otherFlags: fl.filter(function (f) { return !/^Note: /.test(f); }).join(" | ") });
     return FY27_PENDING_COLUMNS.map(function (c) { return val(v[c[1]]); });

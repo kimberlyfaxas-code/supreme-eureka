@@ -2892,7 +2892,7 @@ function FY27_pendingRows_(lines) {
   };
   const rows = sorted.map(function (L) {
     const age = FY27_pendingAge_(L), fl = L.flags || [];
-    const v = Object.assign({}, L, { why: whyOf(L), csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
+    const v = Object.assign({}, L, { why: whyOf(L), parentAccount: L.parentAccount || "(no parent)", csm: L.csm || (L.rating === "Black" ? "(no CSM - dropped)" : "(no CSM)"), monthsPast: age.months, ageBucket: age.bucket,
       csmNote: fl.filter(function (f) { return /^Note: /.test(f); }).map(function (f) { return f.slice(6); }).join(" | "),
       otherFlags: fl.filter(function (f) { return !/^Note: /.test(f); }).join(" | ") });
     return FY27_PENDING_COLUMNS.map(function (c) { return val(v[c[1]]); });
@@ -4140,7 +4140,7 @@ function FY27_writePendingSummary_(ss, lines) {
   const cfg = FY27_CFG, year = cfg.FORECAST_YEAR;
   const sh = ss.getSheetByName(cfg.SHEETS.PENDING_SUMMARY) || ss.insertSheet(cfg.SHEETS.PENDING_SUMMARY);
   const keep = {};
-  try { keep.group = sh.getRange("B3").getValue(); keep.csm = sh.getRange("E3").getValue(); } catch (e) { /* first build */ }
+  try { keep.group = sh.getRange("B3").getValue(); keep.csm = sh.getRange("E3").getValue(); keep.parent = sh.getRange("H3").getValue(); } catch (e) { /* first build */ }
   FY27_clearSheet_(sh, true);
   const a = FY27_pendingRows_(lines);
   if (!a.rows.length) { sh.getRange(1, 1).setValue("No Pending Contract lines in this refresh."); return sh; }
@@ -4148,12 +4148,15 @@ function FY27_writePendingSummary_(ss, lines) {
   const idx = function (h) { return a.header.indexOf(h); };
   const L = function (h) { return FY27_a1_(1, idx(h) + 1).replace(/\d+$/, ""); };          // column letter of a header on the Pending Contracts tab
   const range = function (h) { return PC + "$" + L(h) + "$2:$" + L(h) + "$" + (a.rows.length + 1); };   // exactly the data rows: no header, and no empty rows below counted as blanks
-  const GRP = range("Product Group"), CSMR = range("CSM"), FULLID = range("Full ID"), FULL = range("Forecast $ (full)"), WTD = range("Weighted $");
+  const GRP = range("Product Group"), CSMR = range("CSM"), PARR = range("Parent Account"), FULLID = range("Full ID"), FULL = range("Forecast $ (full)"), WTD = range("Weighted $");
   const pick = function (v, list, dflt) { return list.indexOf(v) >= 0 ? v : dflt; };
   const csms = []; const seenCsm = {};
   a.rows.forEach(function (r) { const c = r[idx("CSM")]; if (!seenCsm[c]) { seenCsm[c] = true; csms.push(c); } });
   csms.sort();
   const groups = (cfg.PRODUCT_GROUPS || []).slice();
+  const parentFull = {};                                                                       // parent account -> full $ (biggest first in the picker)
+  a.rows.forEach(function (r) { const p = String(r[idx("Parent Account")]); parentFull[p] = (parentFull[p] || 0) + FY27_num_(r[idx("Forecast $ (full)")]); });
+  const parents = Object.keys(parentFull).sort(function (x, y) { return parentFull[y] - parentFull[x] || (x < y ? -1 : 1); });
   const own = function (h) {                                                                  // distinct values of a column, biggest full $ first
     const t = {};
     a.rows.forEach(function (r) { const v = r[idx(h)] === "" ? "(blank)" : String(r[idx(h)]); t[v] = (t[v] || 0) + FY27_num_(r[idx("Forecast $ (full)")]); });
@@ -4162,15 +4165,22 @@ function FY27_writePendingSummary_(ss, lines) {
   const withData = function (fixed, h) { const have = own(h); return fixed.concat(have.filter(function (v) { return fixed.indexOf(v) < 0; })); };
   sh.getRange("A1").setValue("Pending contracts: summary").setFontSize(14).setFontWeight("bold");
   sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC). Pick a product group and / or a CSM. Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
-  sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM");
+  sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM"); sh.getRange("G3").setValue("Parent account");
   sh.getRange("B3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
   sh.getRange("E3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
   sh.getRange("B3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All"].concat(groups), true).setAllowInvalid(false).build());
   sh.getRange("E3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All"].concat(csms), true).setAllowInvalid(false).build());
-  ["B3", "E3"].forEach(function (x) { sh.getRange(x).setBackground("#FFF2CC").setFontWeight("bold"); });
-  ["A3", "D3"].forEach(function (x) { sh.getRange(x).setFontWeight("bold"); });
-  const pickCrit = "(($B$3=\"All\")+(" + GRP + "=$B$3))>0," + "(($E$3=\"All\")+(" + CSMR + "=$E$3))>0";
-  const sumCrit = GRP + ",IF($B$3=\"All\",\"*\"," + "$B$3)," + CSMR + ",IF($E$3=\"All\",\"*\",$E$3)";
+  // the parent list sits in a helper column (N, hidden): a list this long is kept out of the validation rule itself
+  sh.getRange("N2").setValue("Parent accounts (helper for the picker)");
+  sh.getRange("N3").setNumberFormat("@"); sh.getRange(3, 14, parents.length + 1, 1).setNumberFormat("@");
+  sh.getRange(3, 14, parents.length + 1, 1).setValues([["All"]].concat(parents.map(function (p) { return [p]; })));
+  sh.getRange("H3").setValue(pick(keep.parent, ["All"].concat(parents), "All"));
+  sh.getRange("H3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(sh.getRange(3, 14, parents.length + 1, 1), true).setAllowInvalid(false).build());
+  ["B3", "E3", "H3"].forEach(function (x) { sh.getRange(x).setBackground("#FFF2CC").setFontWeight("bold"); });
+  ["A3", "D3", "G3"].forEach(function (x) { sh.getRange(x).setFontWeight("bold"); });
+  sh.hideColumns(14);
+  const pickCrit = "(($B$3=\"All\")+(" + GRP + "=$B$3))>0," + "(($E$3=\"All\")+(" + CSMR + "=$E$3))>0," + "(($H$3=\"All\")+(" + PARR + "=$H$3))>0";
+  const sumCrit = GRP + ",IF($B$3=\"All\",\"*\"," + "$B$3)," + CSMR + ",IF($E$3=\"All\",\"*\",$E$3)," + PARR + ",IF($H$3=\"All\",\"*\",$H$3)";
   const accountsOf = function (extra) { return "=IFERROR(ROWS(UNIQUE(FILTER(" + FULLID + "," + (extra ? extra + "," : "") + pickCrit + "))),0)"; };
   // headline numbers
   sh.getRange("A5:E5").setValues([["Pending lines", "Accounts", "Full $", "Weighted $", "Weighted / full"]]).setFontWeight("bold").setBackground("#E7EDF6");
@@ -4214,7 +4224,7 @@ function FY27_writePendingSummary_(ss, lines) {
   });
   sh.getRangeList(whole).setNumberFormat("#,##0"); sh.getRangeList(money).setNumberFormat("$#,##0");
   // biggest parents / accounts / states on the right, as QUERY lists that follow the pickers
-  const qcrit = "IF($B$3=\"All\",\"\",\" and " + L("Product Group") + " = '\"&$B$3&\"'\")&IF($E$3=\"All\",\"\",\" and " + L("CSM") + " = '\"&SUBSTITUTE($E$3,\"'\",\"''\")&\"'\")";
+  const qcrit = "IF($B$3=\"All\",\"\",\" and " + L("Product Group") + " = '\"&$B$3&\"'\")&IF($E$3=\"All\",\"\",\" and " + L("CSM") + " = '\"&SUBSTITUTE($E$3,\"'\",\"''\")&\"'\")&IF($H$3=\"All\",\"\",\" and " + L("Parent Account") + " = '\"&SUBSTITUTE($H$3,\"'\",\"''\")&\"'\")";
   const topList = function (row, title, select, where, groupBy, label, limit, fmtCols) {
     sh.getRange(row, 7).setValue(title).setFontWeight("bold");
     const f = "=IFERROR(QUERY(" + PC + "$A:$Z,\"select " + select + " where " + where + "\"&" + qcrit + "&\" group by " + groupBy + " order by sum(" + L("Forecast $ (full)") + ") desc limit " + limit + " label " + label + "\",1),\"None\")";
@@ -4223,14 +4233,14 @@ function FY27_writePendingSummary_(ss, lines) {
   };
   const FC = L("Forecast $ (full)"), WC = L("Weighted $"), AC = L("CSM"), BC = L("Account Name"), QC = L("Parent Account"), SC = L("Billing State");
   topList(8, "Largest parent accounts (top 25)", QC + ", count(" + AC + "), sum(" + FC + "), sum(" + WC + ")", QC + " is not null", QC, QC + " 'Parent account', count(" + AC + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 25);
-  topList(36, "Largest accounts (top 25)", BC + ", " + AC + ", count(" + L("Full ID") + "), sum(" + FC + "), sum(" + WC + ")", BC + " is not null", BC + ", " + AC, BC + " 'Account', " + AC + " 'CSM', count(" + L("Full ID") + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 25);
+  topList(36, "Largest accounts (top 25; follows the product group, CSM and parent pickers)", BC + ", " + AC + ", " + QC + ", count(" + L("Full ID") + "), sum(" + FC + "), sum(" + WC + ")", BC + " is not null", BC + ", " + AC + ", " + QC, BC + " 'Account', " + AC + " 'CSM', " + QC + " 'Parent account', count(" + L("Full ID") + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 25);
   topList(64, "Billing states (top 15)", SC + ", count(" + AC + "), sum(" + FC + "), sum(" + WC + ")", SC + " is not null", SC, SC + " 'State', count(" + AC + ") 'Lines', sum(" + FC + ") 'Full $', sum(" + WC + ") 'Weighted $'", 15);
-  sh.getRangeList(["H10:H34", "I38:I62", "H66:H80"]).setNumberFormat("#,##0");
-  sh.getRangeList(["I10:J34", "J38:K62", "I66:J80"]).setNumberFormat("$#,##0");
-  sh.getRange("G9:J9").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G37:K37").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G65:J65").setFontWeight("bold").setBackground("#E7EDF6");
-  FY27_setWidths_(sh, [260, 80, 90, 110, 110, 30, 280, 130, 90, 110, 110]);
+  sh.getRangeList(["H10:H34", "J38:J62", "H66:H80"]).setNumberFormat("#,##0");
+  sh.getRangeList(["I10:J34", "K38:L62", "I66:J80"]).setNumberFormat("$#,##0");
+  sh.getRange("G9:J9").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G37:L37").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G65:J65").setFontWeight("bold").setBackground("#E7EDF6");
+  FY27_setWidths_(sh, [260, 80, 90, 110, 110, 30, 280, 130, 200, 90, 110, 110]);
   sh.setFrozenRows(3);
-  FY27_protectCalc_(sh, ["B3", "E3"]);
+  FY27_protectCalc_(sh, ["B3", "E3", "H3"]);
   return sh;
 }
 

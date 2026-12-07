@@ -1916,6 +1916,8 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   const why = a.rows.map((x) => x[a.header.indexOf("Why pending")]);
   assert.ok(why.every((w) => /^Contract ended|^No contract end date/.test(w)), why.join(" / "));
   assert.deepStrictEqual(E.FY27_pendingRows_([]).rows, []);
+  // a pending line with no parent account in Salesforce shows "(no parent)" so a parent picker / "All" (wildcard) criterion never drops it
+  assert.ok(a.rows.every((x) => x[a.header.indexOf("Parent Account")] !== ""), "no blank parent on the Pending Contracts tab");
   // extra slicing columns: the first 16 stay where the Dashboard reads them, the age bucket follows the months past the contract end
   const H = a.header;
   assert.deepStrictEqual(H.slice(0, 16), ["CSM", "Account Name", "Product Group", "Product Name", "Forecast Month", "Contract End", "Rating", "Why pending", "Forecast $ (full)", "Weight", "Weighted $", "Baseline $", "Baseline Month", "Weight Basis", "Full ID", "Line Key"]);
