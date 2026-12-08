@@ -1192,7 +1192,7 @@ function FY27_writePendingSummary_(ss, lines) {
   const cfg = FY27_CFG, year = cfg.FORECAST_YEAR;
   const sh = ss.getSheetByName(cfg.SHEETS.PENDING_SUMMARY) || ss.insertSheet(cfg.SHEETS.PENDING_SUMMARY);
   const keep = {};
-  try { keep.group = sh.getRange("B3").getValue(); keep.csm = sh.getRange("E3").getValue(); keep.parent = sh.getRange("H3").getValue(); } catch (e) { /* first build */ }
+  try { keep.group = sh.getRange("B3").getValue(); keep.csm = sh.getRange("E3").getValue(); keep.parent = sh.getRange("H3").getValue(); keep.period = sh.getRange("J3").getValue(); } catch (e) { /* first build */ }
   FY27_clearSheet_(sh, true);
   const a = FY27_pendingRows_(lines);
   if (!a.rows.length) { sh.getRange(1, 1).setValue("No Pending Contract lines in this refresh."); return sh; }
@@ -1200,7 +1200,7 @@ function FY27_writePendingSummary_(ss, lines) {
   const idx = function (h) { return a.header.indexOf(h); };
   const L = function (h) { return FY27_a1_(1, idx(h) + 1).replace(/\d+$/, ""); };          // column letter of a header on the Pending Contracts tab
   const range = function (h) { return PC + "$" + L(h) + "$2:$" + L(h) + "$" + (a.rows.length + 1); };   // exactly the data rows: no header, and no empty rows below counted as blanks
-  const GRP = range("Product Group"), CSMR = range("CSM"), PARR = range("Parent Account"), FULLID = range("Full ID"), FULL = range("Forecast $ (full)"), WTD = range("Weighted $");
+  const FMON = range("Forecast Month"), GRP = range("Product Group"), CSMR = range("CSM"), PARR = range("Parent Account"), FULLID = range("Full ID"), FULL = range("Forecast $ (full)"), WTD = range("Weighted $");
   const pick = function (v, list, dflt) { return list.indexOf(v) >= 0 ? v : dflt; };
   const csms = []; const seenCsm = {};
   a.rows.forEach(function (r) { const c = r[idx("CSM")]; if (!seenCsm[c]) { seenCsm[c] = true; csms.push(c); } });
@@ -1216,8 +1216,8 @@ function FY27_writePendingSummary_(ss, lines) {
   };
   const withData = function (fixed, h) { const have = own(h); return fixed.concat(have.filter(function (v) { return fixed.indexOf(v) < 0; })); };
   sh.getRange("A1").setValue("Pending contracts: summary").setFontSize(14).setFontWeight("bold");
-  sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC). Pick a product group and / or a CSM. Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
-  sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM"); sh.getRange("G3").setValue("Parent account");
+  sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC). Pick a product group, a CSM, a parent account and / or a forecast period (J3). Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
+  sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM"); sh.getRange("G3").setValue("Parent account"); sh.getRange("I3").setValue("Forecast period");
   sh.getRange("B3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
   sh.getRange("E3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
   sh.getRange("B3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All"].concat(groups), true).setAllowInvalid(false).build());
@@ -1228,11 +1228,28 @@ function FY27_writePendingSummary_(ss, lines) {
   sh.getRange(3, 14, parents.length + 1, 1).setValues([["All"]].concat(parents.map(function (p) { return [p]; })));
   sh.getRange("H3").setValue(pick(keep.parent, ["All"].concat(parents), "All"));
   sh.getRange("H3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(sh.getRange(3, 14, parents.length + 1, 1), true).setAllowInvalid(false).build());
-  ["B3", "E3", "H3"].forEach(function (x) { sh.getRange(x).setBackground("#FFF2CC").setFontWeight("bold"); });
-  ["A3", "D3", "G3"].forEach(function (x) { sh.getRange(x).setFontWeight("bold"); });
+  // forecast period (J3): the whole year, a quarter or one month, filtering on the Forecast Month column. The start / end dates sit in hidden helper cells (P..R), the same way the Dashboard does it
+  const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
+  for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
+  for (let m = 0; m < 12; m++) periods.push(["Month: " + FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
+  sh.getRange("P2").setValue("Period helper (do not edit)");
+  sh.getRange("P3:P4").setValues([["Start"], ["End"]]);
+  sh.getRange("Q3").setFormula("=VLOOKUP($J$3,$P$9:$R$" + (8 + periods.length) + ",2,FALSE)");
+  sh.getRange("Q4").setFormula("=VLOOKUP($J$3,$P$9:$R$" + (8 + periods.length) + ",3,FALSE)");
+  sh.getRange("P8:R8").setValues([["Period", "Start", "End"]]);
+  sh.getRange(9, 16, periods.length, 1).setNumberFormat("@");
+  sh.getRange(9, 16, periods.length, 3).setValues(periods);
+  sh.getRange(9, 17, periods.length, 2).setNumberFormat("mmm-yy");
+  sh.getRange("Q3:Q4").setNumberFormat("mmm-yy");
+  sh.getRange("J3").setNumberFormat("@");
+  sh.getRange("J3").setValue(pick(keep.period, periods.map(function (p) { return p[0]; }), periods[0][0]));
+  sh.getRange("J3").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(sh.getRange(9, 16, periods.length, 1), true).setAllowInvalid(false).build());
+  ["B3", "E3", "H3", "J3"].forEach(function (x) { sh.getRange(x).setBackground("#FFF2CC").setFontWeight("bold"); });
+  ["A3", "D3", "G3", "I3"].forEach(function (x) { sh.getRange(x).setFontWeight("bold"); });
   sh.hideColumns(14);
-  const pickCrit = "(($B$3=\"All\")+(" + GRP + "=$B$3))>0," + "(($E$3=\"All\")+(" + CSMR + "=$E$3))>0," + "(($H$3=\"All\")+(" + PARR + "=$H$3))>0";
-  const sumCrit = GRP + ",IF($B$3=\"All\",\"*\"," + "$B$3)," + CSMR + ",IF($E$3=\"All\",\"*\",$E$3)," + PARR + ",IF($H$3=\"All\",\"*\",$H$3)";
+  sh.hideColumns(16, 3);
+  const pickCrit = "(($B$3=\"All\")+(" + GRP + "=$B$3))>0," + "(($E$3=\"All\")+(" + CSMR + "=$E$3))>0," + "(($H$3=\"All\")+(" + PARR + "=$H$3))>0," + "(" + FMON + ">=$Q$3)," + "(" + FMON + "<=$Q$4)";
+  const sumCrit = GRP + ",IF($B$3=\"All\",\"*\"," + "$B$3)," + CSMR + ",IF($E$3=\"All\",\"*\",$E$3)," + PARR + ",IF($H$3=\"All\",\"*\",$H$3)," + FMON + ",\">=\"&$Q$3," + FMON + ",\"<=\"&$Q$4";
   const accountsOf = function (extra) { return "=IFERROR(ROWS(UNIQUE(FILTER(" + FULLID + "," + (extra ? extra + "," : "") + pickCrit + "))),0)"; };
   // headline numbers
   sh.getRange("A5:E5").setValues([["Pending lines", "Accounts", "Full $", "Weighted $", "Weighted / full"]]).setFontWeight("bold").setBackground("#E7EDF6");
@@ -1276,7 +1293,7 @@ function FY27_writePendingSummary_(ss, lines) {
   });
   sh.getRangeList(whole).setNumberFormat("#,##0"); sh.getRangeList(money).setNumberFormat("$#,##0");
   // biggest parents / accounts / states on the right, as QUERY lists that follow the pickers
-  const qcrit = "IF($B$3=\"All\",\"\",\" and " + L("Product Group") + " = '\"&$B$3&\"'\")&IF($E$3=\"All\",\"\",\" and " + L("CSM") + " = '\"&SUBSTITUTE($E$3,\"'\",\"''\")&\"'\")&IF($H$3=\"All\",\"\",\" and " + L("Parent Account") + " = '\"&SUBSTITUTE($H$3,\"'\",\"''\")&\"'\")";
+  const qcrit = "IF($B$3=\"All\",\"\",\" and " + L("Product Group") + " = '\"&$B$3&\"'\")&IF($E$3=\"All\",\"\",\" and " + L("CSM") + " = '\"&SUBSTITUTE($E$3,\"'\",\"''\")&\"'\")&IF($H$3=\"All\",\"\",\" and " + L("Parent Account") + " = '\"&SUBSTITUTE($H$3,\"'\",\"''\")&\"'\")&\" and " + L("Forecast Month") + " >= date '\"&TEXT($Q$3,\"yyyy-mm-dd\")&\"' and " + L("Forecast Month") + " <= date '\"&TEXT($Q$4,\"yyyy-mm-dd\")&\"'\"";
   const topList = function (row, title, select, where, groupBy, label, limit, fmtCols) {
     sh.getRange(row, 7).setValue(title).setFontWeight("bold");
     const f = "=IFERROR(QUERY(" + PC + "$A:$Z,\"select " + select + " where " + where + "\"&" + qcrit + "&\" group by " + groupBy + " order by sum(" + L("Forecast $ (full)") + ") desc limit " + limit + " label " + label + "\",1),\"None\")";
@@ -1290,9 +1307,9 @@ function FY27_writePendingSummary_(ss, lines) {
   sh.getRangeList(["H10:H34", "J38:J62", "H66:H80"]).setNumberFormat("#,##0");
   sh.getRangeList(["I10:J34", "K38:L62", "I66:J80"]).setNumberFormat("$#,##0");
   sh.getRange("G9:J9").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G37:L37").setFontWeight("bold").setBackground("#E7EDF6"); sh.getRange("G65:J65").setFontWeight("bold").setBackground("#E7EDF6");
-  FY27_setWidths_(sh, [260, 80, 90, 110, 110, 30, 280, 130, 200, 90, 110, 110]);
+  FY27_setWidths_(sh, [260, 80, 90, 110, 110, 30, 280, 130, 200, 130, 110, 110]);
   sh.setFrozenRows(3);
-  FY27_protectCalc_(sh, ["B3", "E3", "H3"]);
+  FY27_protectCalc_(sh, ["B3", "E3", "H3", "J3"]);
   return sh;
 }
 

@@ -141,6 +141,13 @@ api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
     assert.strictEqual(ps.cells["3,7"], "Parent account", "picker label");
     assert.strictEqual(ps.cells["3,8"], "All", "picker starts on All");
     assert.ok(ps.hidden.indexOf(14) >= 0, "the helper column holding the parent list is hidden");
+    // forecast period picker (J3): every slice, headline number and top list filters on the Forecast Month between the period's start and end
+    assert.strictEqual(ps.cells["3,9"], "Forecast period", "period picker label");
+    assert.strictEqual(ps.cells["3,10"], "Full year " + CFG.FORECAST_YEAR, "period picker starts on the full year");
+    assert.ok(psf.filter((f) => /\$Q\$3/.test(f) && /\$Q\$4/.test(f)).length > 40, "the period (Q3 start / Q4 end) is part of every slice");
+    assert.ok(psf.filter((f) => /QUERY\(/.test(f)).every((f) => /\$Q\$3/.test(f) && /\$Q\$4/.test(f)), "the top lists follow the period");
+    assert.ok(psf.some((f) => /^=VLOOKUP\(\$J\$3,\$P\$9:\$R\$\d+,2,FALSE\)$/.test(f)) && psf.some((f) => /^=VLOOKUP\(\$J\$3,\$P\$9:\$R\$\d+,3,FALSE\)$/.test(f)), "period start / end come from the period table");
+    assert.ok((ps.grids || []).some((g) => g.c === 16 && g.vals.length === 17 && /^Q1 /.test(g.vals[1][0])), "period table written to the helper columns (full year, 4 quarters, 12 months)");
     assert.ok((ps.grids || []).some((g) => g.c === 14 && g.vals[0][0] === "All" && g.vals.length > 1), "parent list written to the helper column, All first");
     assert.ok(psf.some((f) => /'Pending Contracts'!\$T\$2:\$T\$\d+/.test(f)), "age bucket is read from its column on the Pending Contracts tab");
     psf.filter((f) => /QUERY\(/.test(f)).forEach((f) => {
