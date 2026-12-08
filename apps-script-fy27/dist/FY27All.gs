@@ -4533,7 +4533,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const year = cfg.FORECAST_YEAR;
   // remember what the viewer picked
   const keep = {};
-  try { keep.period = sh.getRange("B3").getValue(); keep.group = sh.getRange("E3").getValue(); keep.csm = sh.getRange("H3").getValue(); keep.step = sh.getRange("H29").getValue(); } catch (e) { /* first build */ }
+  try { keep.period = sh.getRange("B3").getValue(); keep.group = sh.getRange("E3").getValue(); keep.csm = sh.getRange("H3").getValue(); keep.step = sh.getRange("H29").getValue(); keep.basis = sh.getRange("J3").getValue(); } catch (e) { /* first build */ }
   sh.getCharts().forEach(function (c) { sh.removeChart(c); });
   FY27_clearSheet_(sh, true);
   const BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!", HS = "'" + cfg.SHEETS.DASH_HISTORY + "'!", PC = "'" + cfg.SHEETS.PENDING_CONTRACTS + "'!";
@@ -4550,7 +4550,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const steps = FY27_BRIDGE_STEPS;
   // lists + helper cells (columns R..X, kept out of the way)
   sh.getRange("R2").setValue("Helper cells (do not edit)");
-  sh.getRange("R3:S6").setValues([["Start", ""], ["End", ""], ["Group criterion", ""], ["CSM criterion", ""]]);
+  sh.getRange("R3:S7").setValues([["Start", ""], ["End", ""], ["Group criterion", ""], ["CSM criterion", ""], ["Left out of the sums", ""]]);
+  sh.getRange("S7").setFormula("=IF($J$3=\"Unweighted\",\"Risk weighting\",\"(none)\")");   // Unweighted: the risk-weighting step is left out of every sum, so each figure is the full value
   sh.getRange("S3").setFormula("=VLOOKUP($B$3,$R$9:$T$" + (8 + periods.length) + ",2,FALSE)");
   sh.getRange("S4").setFormula("=VLOOKUP($B$3,$R$9:$T$" + (8 + periods.length) + ",3,FALSE)");
   sh.getRange("S5").setFormula("=IF($E$3=\"All\",\"*\",$E$3)");
@@ -4568,12 +4569,13 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const pick = function (v, list, dflt) { return list.indexOf(v) >= 0 ? v : dflt; };
   // title + selectors
   sh.getRange("A1").setValue("FY" + year + " forecast dashboard").setFontSize(16).setFontWeight("bold");
-  sh.getRange("A2").setValue("Pick a period, product group and CSM in the yellow cells; everything below recalculates. Amounts are weighted unless a step says full value. Built " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMM d, yyyy h:mm a") + ".");
-  sh.getRange("A3").setValue("Period"); sh.getRange("D3").setValue("Product group"); sh.getRange("G3").setValue("CSM");
+  sh.getRange("A2").setValue("Pick a period, product group, CSM and Amounts (Weighted or Unweighted) in the yellow cells; everything below recalculates. Weighted = what the forecast carries; Unweighted = the full value if every line books, with Not Expected / lost lines at $0. Built " + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "MMM d, yyyy h:mm a") + ".");
+  sh.getRange("A3").setValue("Period"); sh.getRange("D3").setValue("Product group"); sh.getRange("G3").setValue("CSM"); sh.getRange("I3").setValue("Amounts");
   sh.getRange("B3").setNumberFormat("@");
   sh.getRange("B3").setValue(pick(keep.period, periods.map(function (p) { return p[0]; }), periods[0][0]));
   sh.getRange("E3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
   sh.getRange("H3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
+  sh.getRange("J3").setValue(pick(keep.basis, ["Weighted", "Unweighted"], "Weighted"));
   const dv = function (rng, list, isRange) {
     const b = SpreadsheetApp.newDataValidation();
     (isRange ? b.requireValueInRange(list, true) : b.requireValueInList(list, true)).setAllowInvalid(false);
@@ -4582,24 +4584,26 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   dv(sh.getRange("B3"), sh.getRange(9, 18, periods.length, 1), true);
   dv(sh.getRange("E3"), sh.getRange(3, 22, groups.length + 1, 1), true);
   dv(sh.getRange("H3"), sh.getRange(3, 23, csms.length + 1, 1), true);
-  ["B3", "E3", "H3"].forEach(function (a) { sh.getRange(a).setBackground("#FFF2CC").setFontWeight("bold"); });
-  ["A3", "D3", "G3"].forEach(function (a) { sh.getRange(a).setFontWeight("bold"); });
+  dv(sh.getRange("J3"), ["Weighted", "Unweighted"], false);
+  ["B3", "E3", "H3", "J3"].forEach(function (a) { sh.getRange(a).setBackground("#FFF2CC").setFontWeight("bold"); });
+  ["A3", "D3", "G3", "I3"].forEach(function (a) { sh.getRange(a).setFontWeight("bold"); });
 
   // sum helpers
-  const crit = function (extra) {
-    return BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6" + (extra ? "," + extra : "");
-  };
+  // Amounts picker (J3): "Unweighted" leaves the risk-weighting step out of every sum (S7), so every figure is the full value; "Weighted" leaves nothing out
+  const basisCrit = BD + "$C:$C,\"<>\"&$S$7";
+  const critRaw = function () { return BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6"; };
+  const crit = function (extra) { return critRaw() + "," + basisCrit + (extra ? "," + extra : ""); };
   const sumStep = function (stepRef) { return "=SUMIFS(" + BD + "$D:$D," + BD + "$C:$C," + stepRef + "," + crit() + ")"; };
   const sumAll = function (extra) { return "SUMIFS(" + BD + "$D:$D," + crit(extra) + ")"; };
   const newSales = function () { return sumAll(BD + "$I:$I,\"New Logo\"") + "+" + sumAll(BD + "$I:$I,\"Cross Sell\""); };
 
   // KPIs (row 5 labels, row 6 values, row 7 notes)
   const kpi = [["A", "Baseline", "=B11", "$#,##0", "2026 bookings that renew in the period"],
-    ["C", "Weighted forecast", "=B" + (11 + steps.length + 1), "$#,##0", "after risk weighting"],
-    ["D", "Full value (unweighted)", "=B" + (11 + steps.length - 1), "$#,##0", "before risk weighting"],
+    ["C", "Weighted forecast", "=B" + (11 + steps.length - 1) + "+SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Risk weighting\"," + critRaw() + ")", "$#,##0", "after risk weighting (always)"],
+    ["D", "Full value (unweighted)", "=B" + (11 + steps.length - 1), "$#,##0", "before risk weighting (always)"],
     ["E", "Gross retention", "=IFERROR(" + sumAll(BD + "$M:$M,\"Yes\"") + "/B11,\"\")", "0.0%", "baseline-tied lines / baseline"],
     ["G", "Net retention excl. new sales", "=IFERROR((B25-(" + newSales() + "))/B11,\"\")", "0.0%", "adds existing clients' extra cohorts"],
-    ["I", "New sales (weighted)", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
+    ["I", "=IF($J$3=\"Unweighted\",\"New sales (unweighted)\",\"New sales (weighted)\")", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
     ["K", "Lost logos (whole accounts)", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$P$2:$P=\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", "nothing left to forecast for the account"],
     ["O", "Pending contract accounts", "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$" + pcl.O + "$2:$" + pcl.O + "," + PC + "$" + pcl.E + "$2:$" + pcl.E + ">=$S$3," + PC + "$" + pcl.E + "$2:$" + pcl.E + "<=$S$4,(($E$3=\"All\")+(" + PC + "$" + pcl.C + "$2:$" + pcl.C + "=$E$3))>0,(($H$3=\"All\")+(" + PC + "$" + pcl.A + "$2:$" + pcl.A + "=$H$3))>0))),0)", "#,##0", ""],
     ["Q", "Pending contracts, full value", "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcCrit + ")", "$#,##0", ""],
@@ -4623,10 +4627,11 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   FY27_applyFormats_(sh, kFmt);
 
   // bridge table
-  sh.getRange("A9").setFormula("=\"Baseline to weighted forecast: \"&$B$3&\" | \"&$E$3&\" | \"&$H$3").setFontWeight("bold").setFontSize(12);
+  sh.getRange("A4").setFormula("=IF($J$3=\"Unweighted\",\"Showing UNWEIGHTED amounts (full value): the bridge, retention, new sales, trends and tables below leave out the risk-weighting step. The two forecast tiles above always show both.\",\"Showing WEIGHTED amounts. Pick Unweighted in J3 to see the full value instead.\")").setFontColor("#888888").setFontSize(9);
+  sh.getRange("A9").setFormula("=IF($J$3=\"Unweighted\",\"Baseline to unweighted forecast: \",\"Baseline to weighted forecast: \")&$B$3&\" | \"&$E$3&\" | \"&$H$3").setFontWeight("bold").setFontSize(12);
   sh.getRange("A10:G10").setValues([["Step", "Amount", "Running total", "Base", "Total", "Increase", "Decrease"]]).setFontWeight("bold").setBackground("#E7EDF6");
   const rows = [["Baseline", "total"]].concat(steps.slice(1, steps.length - 1).map(function (s) { return [s, "delta"]; }))
-    .concat([["Forecast (full value)", "sub"], ["Risk weighting", "delta"], ["Weighted forecast", "sub"]]);
+    .concat([["Forecast (full value)", "sub"], ["Risk weighting", "delta"], ["=IF($J$3=\"Unweighted\",\"Forecast, full value (unweighted)\",\"Weighted forecast\")", "sub"]]);
   const bridgeGrid = [], boldBridge = [];
   rows.forEach(function (r, i) {
     const row = 11 + i;
@@ -4648,7 +4653,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const chart = sh.newChart().setChartType(Charts.ChartType.COLUMN)
     .addRange(sh.getRange(10, 1, rows.length + 1, 1)).addRange(sh.getRange(10, 4, rows.length + 1, 4)).setNumHeaders(1)
     .setPosition(9, 9, 0, 0)
-    .setOption("title", "Baseline to weighted forecast (selected period)")
+    .setOption("title", "Baseline to forecast (selected period; weighted or unweighted per the Amounts picker)")
     .setOption("isStacked", true).setOption("legend", { position: "none" }).setOption("width", 820).setOption("height", 380)
     .setOption("series", { 0: { color: "#FFFFFF", visibleInLegend: false }, 1: { color: "#1F4E79" }, 2: { color: "#2E7D32" }, 3: { color: "#C62828" } })
     .setOption("vAxis", { format: "short" }).setOption("hAxis", { slantedText: true, slantedTextAngle: 40 }).build();
@@ -4696,9 +4701,9 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 
   // trends by month
   sh.getRange("A72").setValue("Monthly trend (group and CSM pickers apply; actual bookings have no CSM, so they follow the group only)").setFontWeight("bold").setFontSize(12);
-  sh.getRange("A73:M73").setValues([["Month", "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "New sales", year - 2 + " actual", year - 1 + " actual", "Lost logos $", "Booked early $",
+  sh.getRange("A73:M73").setValues([["Month", "Baseline", "=IF($J$3=\"Unweighted\",\"Forecast (unweighted)\",\"Weighted forecast\")", "Gross retention", "Net excl. new sales", "New sales", year - 2 + " actual", year - 1 + " actual", "Lost logos $", "Booked early $",
     "Forecast, full value (not weighted)", year + " actual (booked)", "Actual less weighted forecast"]]).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
-  const gcrit = BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6";
+  const gcrit = BD + "$E:$E,$S$5," + BD + "$F:$F,$S$6," + basisCrit;
   const trendGrid = [];
   for (let m = 0; m < 12; m++) {
     const r = 74 + m;
@@ -4736,13 +4741,13 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   // by product group and by CSM (period applies; the other picker is ignored so the table shows the whole picture)
   const dim = function (startRow, title, labelCol, labels, otherCrit) {
     sh.getRange("A" + startRow).setValue(title).setFontWeight("bold").setFontSize(12);
-    sh.getRange("A" + (startRow + 1) + ":I" + (startRow + 1)).setValues([[labelCol, "Baseline", "Weighted forecast", "Gross retention", "Net excl. new sales", "Lost logos (whole accounts)", "Accounts with a lost line", "Lost $ (baseline)", "Forecast, full value (not weighted)"]]).setFontWeight("bold").setBackground("#E7EDF6");
+    sh.getRange("A" + (startRow + 1) + ":I" + (startRow + 1)).setValues([[labelCol, "Baseline", "=IF($J$3=\"Unweighted\",\"Forecast (unweighted)\",\"Weighted forecast\")", "Gross retention", "Net excl. new sales", "Lost logos (whole accounts)", "Accounts with a lost line", "Lost $ (baseline)", "Forecast, full value (not weighted)"]]).setFontWeight("bold").setBackground("#E7EDF6");
     const grid = [];
     labels.forEach(function (lab, i) {
       const r = startRow + 2 + i;
       const col = labelCol === "Product group" ? "$E:$E" : "$F:$F";
       const colRef = BD + col;
-      const base = BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + colRef + ",$A" + r + (otherCrit ? "," + otherCrit : "");
+      const base = BD + "$A:$A,\">=\"&$S$3," + BD + "$A:$A,\"<=\"&$S$4," + colRef + ",$A" + r + (otherCrit ? "," + otherCrit : "") + "," + basisCrit;
       const otherPick = labelCol === "Product group" ? "((($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0)" : "((($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0)";
       const filt = function (whole) {
         return "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G," + BD + "$C$2:$C=\"Lost logos\"," + (whole ? BD + "$P$2:$P=\"Yes\"," : "") + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4," +

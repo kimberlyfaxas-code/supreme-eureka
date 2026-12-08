@@ -395,10 +395,16 @@ assert.strictEqual(ovWrites.length, 0);
   const at = (r, c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop(); return hit ? hit[2] : undefined; };
   assert.ok(/^=SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,\$A11,/.test(at(11, 2)), "B11: baseline step sums its own label");
   // the KPI tiles show the weighted and the full-value (unweighted) forecast side by side, each reading its own bridge row
-  const bridgeLabel = (row) => (d.writes.filter((w) => w.r === row && w.c === 1).pop() || {}).v;
   const kpiRow = (c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === 6 && f[1] === c).pop(); const w = d.writes.filter((x) => x.r === 6 && x.c === c).pop(); return hit ? hit[2] : (w && w.v); };
-  const cRef = /^=B(\d+)$/.exec(String(kpiRow(3) || "")), dRef = /^=B(\d+)$/.exec(String(kpiRow(4) || ""));
-  assert.ok(cRef && dRef && +cRef[1] === +dRef[1] + 2, "C6 weighted reads the last bridge row, D6 full value reads the row two above it (before the risk-weighting step)");
+  const dRef = /^=B(\d+)$/.exec(String(kpiRow(4) || "")), cF = String(kpiRow(3) || "");
+  assert.ok(dRef, "D6 full value reads one bridge row");
+  assert.ok(new RegExp("^=B" + dRef[1] + "\\+SUMIFS\\('Bridge Data'!\\$D:\\$D,'Bridge Data'!\\$C:\\$C,\"Risk weighting\",").test(cF) && !/\$S\$7/.test(cF), "C6 weighted = the full-value row + the risk-weighting step, whatever the Amounts picker says");
+  // Amounts picker (J3): Unweighted leaves the risk-weighting step out of every bridge sum via the helper S7
+  assert.strictEqual(d.cells["3,9"], "Amounts", "Amounts picker label");
+  assert.strictEqual(d.cells["3,10"], "Weighted", "Amounts picker starts on Weighted");
+  assert.ok(/^=IF\(\$J\$3="Unweighted","Risk weighting","\(none\)"\)$/.test(at(7, 19) || ""), "S7 = the step to leave out");
+  assert.ok(/'Bridge Data'!\$C:\$C,"<>"&\$S\$7/.test(at(11, 2) || ""), "bridge sums follow the Amounts picker");
+  assert.ok(/<>"&\$S\$7/.test(atTrend(74, 3) || "") && /<>"&\$S\$7/.test(atTrend(92, 3) || atTrend(93, 3) || atTrend(94, 3) || ""), "trend and group tables follow the Amounts picker");
   assert.strictEqual(at(11, 3), "=B11", "C11: running total starts at the baseline");
   assert.strictEqual(at(12, 3), "=C11+B12", "C12: running total adds the step");
   assert.strictEqual(at(12, 4), "=MIN(C11,C12)", "D12: waterfall base");
@@ -414,7 +420,8 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(/UNIQUE\(FILTER/.test(at(91, 6)) && /\$A91/.test(at(91, 6)), "F91: first product group row counts its lost accounts");
   assert.ok(/-SUMIFS\(/.test(at(91, 8)), "H91: lost $ is negated baseline");
   assert.strictEqual(at(6, 1), "=B11", "A6: baseline KPI");
-  assert.strictEqual(at(6, 3), "=B25", "C6: weighted forecast KPI");
+  assert.ok(/^=B23\+SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,"Risk weighting",/.test(at(6, 3)), "C6: weighted forecast KPI (full-value row + risk weighting, independent of the Amounts picker)");
+  assert.strictEqual(at(6, 4), "=B23", "D6: full-value KPI");
   assert.ok(/of baseline on lost lines/.test(at(7, 13)), "M7: lost-lines note");
 }
 
