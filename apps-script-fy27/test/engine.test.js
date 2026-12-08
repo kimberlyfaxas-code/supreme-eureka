@@ -2004,6 +2004,7 @@ function test82() {
   const txt = E.FY27_readmeLines_(CFG).map((r) => r[0]).join("\n");
   CFG.PENDING_WEIGHT_BY_RATING = savedW;
   assert.ok(/Gray 45%, Black 0%/.test(txt), "pending weights by rating, incl. Gray and Black: " + txt.match(/Red \d+%[^.]*/));
+  assert.ok(/Fewer cohorts/.test(txt) && /scaled to that share/.test(txt), "Read Me explains the fewer-cohorts scaling");
   assert.ok(txt.indexOf("ACCOUNT RATING: GRAY AND BLACK") >= 0 && /Black = the client is gone/.test(txt));
   assert.ok(txt.indexOf("'" + CFG.SHEETS.PENDING_CONTRACTS + "' tab") >= 0 && txt.indexOf("'" + CFG.SHEETS.PENDING_SUMMARY + "' tab") >= 0);
 })();
