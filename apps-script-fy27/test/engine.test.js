@@ -2064,4 +2064,15 @@ function test82() {
   assert.strictEqual(total(run(t(), prev.concat(next(4)))), 5000, "off-switch");
   CFG.SCALE_FOR_FEWER_COHORTS = true; CFG.AMOUNT_BASIS = savedBasis;
 }
+// 105. A line with no product group is flagged (High) so it does not hide outside every product line
+{
+  const F = "0014u000025BLANKG1";
+  const r = run([tab({ "FULL ID": F, "Baseline Amount - Tableau": "1000" })], [
+    otc({ "Full ID": F, "cohort_name": "Orphan", "Product Group": "", "Product Name": "Installment Plan", "Estimated or Actual Order Total": "700", "order_estimated_start_date": "2027-05-01" })]);
+  const blank = r.lines.filter((l) => !String(l.productGroup || "").trim());
+  assert.ok(blank.length >= 1, "an OTC line with no product group exists");
+  assert.ok(blank.every((l) => l.flags.some((f) => /^No product group/.test(f))), "and every one is flagged");
+  assert.ok(r.lines.filter((l) => String(l.productGroup || "").trim()).every((l) => !l.flags.some((f) => /^No product group/.test(f))), "lines with a group are not");
+  assert.strictEqual(E.FY27_severity_ ? E.FY27_severity_("No product group: x") : "High", "High");
+}
 console.log("all engine tests passed");

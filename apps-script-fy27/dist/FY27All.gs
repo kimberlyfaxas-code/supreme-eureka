@@ -1935,6 +1935,11 @@ function FY27_buildForecast(input, cfg) {
       L.flags.push("Black rating: account is gone, nothing expected (Gray accounts are the teach-outs)");
     });
   }
+  /* ---- 2-00c. A line with no product group is in the totals but under no product line on the Dashboard: flag it ---- */
+  lines.forEach(function (L) {
+    if (FY27_str_(L.productGroup).trim() !== "" || L.expectation === "Not Expected" && !(FY27_num_(L.forecastAmount) > 0)) return;
+    L.flags.push("No product group: this line counts in the totals but sits under no product line (Dashboard, product-group cuts). Fill in the Product Group on its OTC / Tableau row, or set it Not Expected if it is not real");
+  });
   // OTC estimate per baseline row (for the Baseline Review suggestions)
   const otcEstByRow = {};
   lines.forEach(function (L) { if (L.baseRow !== "" && L.baselineAmount > 0 && L.otcEstimate !== "" && L.otcEstimate !== undefined) otcEstByRow[L.baseRow] = Number(L.otcEstimate) || 0; });
@@ -3183,7 +3188,7 @@ function FY27_readmeLines_(cfg) {
 function FY27_severity_(flag) {
   const f = flag.toLowerCase();
   if (f.indexOf("needs renewal") >= 0 || f.indexOf("no otc data") >= 0 || f.indexOf("not in tableau") >= 0 ||
-      f.indexOf("no upcoming cohort") >= 0 || f.indexOf("no otc contract") >= 0) return "High";
+      f.indexOf("no upcoming cohort") >= 0 || f.indexOf("no otc contract") >= 0 || f.indexOf("no product group") >= 0) return "High";
   if (f.indexOf("not complete yet") >= 0 || f.indexOf("no matching") >= 0 || f.indexOf("after contract end") >= 0 ||
       f.indexOf("positive adjustment") >= 0 || f.indexOf("adjustment (derived)") >= 0 || f.indexOf("far from baseline") >= 0 || f.indexOf("adjustment (likely)") >= 0 || f.indexOf("booking for this program") >= 0 ||
       f.indexOf("adjustment: baseline") >= 0) return "Medium";
