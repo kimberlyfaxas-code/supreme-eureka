@@ -4578,7 +4578,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 
   // KPIs (row 5 labels, row 6 values, row 7 notes)
   const kpi = [["A", "Baseline", "=B11", "$#,##0", "2026 bookings that renew in the period"],
-    ["C", "Weighted forecast", "=B25", "$#,##0", "after risk weighting"],
+    ["C", "Weighted forecast", "=B" + (11 + steps.length + 1), "$#,##0", "after risk weighting"],
+    ["D", "Full value (unweighted)", "=B" + (11 + steps.length - 1), "$#,##0", "before risk weighting"],
     ["E", "Gross retention", "=IFERROR(" + sumAll(BD + "$M:$M,\"Yes\"") + "/B11,\"\")", "0.0%", "baseline-tied lines / baseline"],
     ["G", "Net retention excl. new sales", "=IFERROR((B25-(" + newSales() + "))/B11,\"\")", "0.0%", "adds existing clients' extra cohorts"],
     ["I", "New sales (weighted)", "=" + newSales(), "$#,##0", "New Logo + Cross Sell credit"],
@@ -4595,7 +4596,6 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     kRow5[ci] = k[1]; kRow6[ci] = k[2]; if (k[4]) kRow7[ci] = k[4];
     kFmt.push([6, ci + 1, k[3]]);
   });
-  kRow7[2] = "=\"after risk weighting; \"&TEXT(B" + (11 + steps.length - 2) + ",\"$#,##0\")&\" at full value\"";   // the full-value (not weighted) forecast sits one row above the risk-weighting step in the bridge
   kRow7[12] = "=\"$\"&TEXT(-B12,\"#,##0\")&\" of baseline on lost lines\"";
   kRow7[14] = "=COUNTIFS(" + pcCrit + ")&\" lines\"";
   kRow7[16] = "=\"$\"&TEXT(SUMIFS(" + PC + "$" + pcl.K + ":$" + pcl.K + "," + pcCrit + "),\"#,##0\")&\" weighted\"";
@@ -4748,7 +4748,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   dim(89, "By product group (period and CSM pickers apply)", "Product group", groups, BD + "$F:$F,$S$6");
   dim(89 + groups.length + 4, "By CSM (period and group pickers apply)", "CSM", csms, BD + "$E:$E,$S$5");
   // column widths
-  const widths = { A: 300, B: 110, C: 150, D: 110, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 110, M: 230, N: 80, O: 110, P: 110, Q: 110 };
+  const widths = { A: 300, B: 110, C: 150, D: 150, E: 120, F: 110, G: 150, H: 150, I: 110, J: 110, K: 90, L: 110, M: 230, N: 80, O: 110, P: 110, Q: 110 };
   Object.keys(widths).forEach(function (k) { sh.setColumnWidth(k.charCodeAt(0) - 64, widths[k]); });
   sh.setFrozenRows(3);
   sh.getRange("R2:X80").setFontColor("#999999").setFontSize(8);

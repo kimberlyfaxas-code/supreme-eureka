@@ -387,6 +387,11 @@ assert.strictEqual(ovWrites.length, 0);
   // the block-written formulas still land in the right cells
   const at = (r, c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === r && f[1] === c).pop(); return hit ? hit[2] : undefined; };
   assert.ok(/^=SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$C:\$C,\$A11,/.test(at(11, 2)), "B11: baseline step sums its own label");
+  // the KPI tiles show the weighted and the full-value (unweighted) forecast side by side, each reading its own bridge row
+  const bridgeLabel = (row) => (d.writes.filter((w) => w.r === row && w.c === 1).pop() || {}).v;
+  const kpiRow = (c) => { const hit = (d.formulaLog || []).filter((f) => f[0] === 6 && f[1] === c).pop(); const w = d.writes.filter((x) => x.r === 6 && x.c === c).pop(); return hit ? hit[2] : (w && w.v); };
+  const cRef = /^=B(\d+)$/.exec(String(kpiRow(3) || "")), dRef = /^=B(\d+)$/.exec(String(kpiRow(4) || ""));
+  assert.ok(cRef && dRef && +cRef[1] === +dRef[1] + 2, "C6 weighted reads the last bridge row, D6 full value reads the row two above it (before the risk-weighting step)");
   assert.strictEqual(at(11, 3), "=B11", "C11: running total starts at the baseline");
   assert.strictEqual(at(12, 3), "=C11+B12", "C12: running total adds the step");
   assert.strictEqual(at(12, 4), "=MIN(C11,C12)", "D12: waterfall base");
