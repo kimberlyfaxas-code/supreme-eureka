@@ -1575,14 +1575,19 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 function FY27_writeRetentionGroups_(ss, retention) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.RETENTION_GROUP) || ss.insertSheet(cfg.SHEETS.RETENTION_GROUP);
-  sh.clear();
+  let keepPeriod = "";
+  try { if (sh.getRange("A3").getValue() === "Forecast period") keepPeriod = sh.getRange("B3").getValue(); } catch (e) { /* first build */ }
+  FY27_clearSheet_(sh, true);
   const rows = [], fmt = [], heads = [];
   const add = function (r) { rows.push(r); return rows.length; };
   const groups = Object.keys(retention.byGroup);
   const ncol = 11;
   add(["Retention by product group"]);
   add(["Predicted retention (this forecast) next to what retention actually was. Gross = renewals only; the 2026 team figure is system-forecast lines only (like for like)."]);
-  add([]);
+  // reserved rows for the period block and the by-quarter grids (formulas over the Bridge Data tab, written below)
+  const nG = groups.length, periodRows = nG + 5, gridRows = nG + 4, gridCount = 4;
+  const reserveStart = rows.length + 1;
+  for (let i = 0; i < periodRows + gridCount * gridRows; i++) add([]);
   heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net excl. new sales (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $", "New sales (weighted $)"]));
   const sumRow = function (label, d) {
     const cur = d.models[3];
@@ -1619,9 +1624,72 @@ function FY27_writeRetentionGroups_(ss, retention) {
   rows.forEach(function (r) { while (r.length < w) r.push(""); });
   sh.getRange(1, 1, rows.length, w).setValues(rows);
   try { sh.getRange(1, 1, rows.length, w).setNumberFormat("General"); } catch (e) { /* formats already cleared */ }
+  // ---- the period picker and the by-quarter grids: the same method as the Dashboard (Bridge Data: baseline sits in its own month, forecast in its forecast month), current model only ----
+  const year = cfg.FORECAST_YEAR, BD = "'" + cfg.SHEETS.BRIDGE_DATA + "'!";
+  const periods = [["Full year " + year, new Date(year, 0, 1), new Date(year, 11, 1)]];
+  for (let q = 0; q < 4; q++) periods.push(["Q" + (q + 1) + " " + year, new Date(year, q * 3, 1), new Date(year, q * 3 + 2, 1)]);
+  for (let m = 0; m < 12; m++) periods.push(["Month: " + FY27_MONTH_LABELS[m] + " " + year, new Date(year, m, 1), new Date(year, m, 1)]);
+  sh.getRange("M2").setValue("Period helper (do not edit)");
+  sh.getRange("M3:M4").setValues([["Start"], ["End"]]);
+  sh.getRange("N3").setFormula("=VLOOKUP($B$3,$M$9:$O$" + (8 + periods.length) + ",2,FALSE)");
+  sh.getRange("N4").setFormula("=VLOOKUP($B$3,$M$9:$O$" + (8 + periods.length) + ",3,FALSE)");
+  sh.getRange("M8:O8").setValues([["Period", "Start", "End"]]);
+  sh.getRange(9, 13, periods.length, 1).setNumberFormat("@");
+  sh.getRange(9, 13, periods.length, 3).setValues(periods);
+  sh.getRange(9, 14, periods.length, 2).setNumberFormat("mmm-yy");
+  sh.getRange("N3:N4").setNumberFormat("mmm-yy");
+  sh.hideColumns(13, 3);
+  const r0 = reserveStart;
+  sh.getRange(r0, 1).setValue("Forecast period").setFontWeight("bold");
+  sh.getRange(r0, 2).setNumberFormat("@");
+  sh.getRange(r0, 2).setValue(periods.some(function (x) { return x[0] === keepPeriod; }) ? keepPeriod : periods[0][0]).setBackground("#FFF2CC").setFontWeight("bold");
+  sh.getRange(r0, 2).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(sh.getRange(9, 13, periods.length, 1), true).setAllowInvalid(false).build());
+  sh.getRange(r0, 3).setValue("<- pick a quarter or a month: the table below follows it; the grids under it show every quarter at once.").setFontColor("#888888").setFontSize(9);
+  sh.getRange(r0 + 1, 1).setValue("Same method as the Dashboard. Baseline = what renewed in the period (in its baseline month); amounts = the forecast in its forecast month. Current model only; the model comparison and the actual history further down are for the full year.").setFontColor("#888888").setFontSize(9);
+  const fx = function (row, withGroup, lo, hi, kind) {
+    const per = BD + "$A:$A,\">=\"&" + lo + "," + BD + "$A:$A,\"<=\"&" + hi + (withGroup ? "," + BD + "$E:$E,$A" + row : "");
+    const S = function (extra) { return "SUMIFS(" + BD + "$D:$D," + (extra ? extra + "," : "") + per + ")"; };
+    const base = S(BD + "$C:$C,\"Baseline\""), wtd = S(""), rw = S(BD + "$C:$C,\"Risk weighting\"");
+    const tied = S(BD + "$M:$M,\"Yes\""), tiedRw = S(BD + "$M:$M,\"Yes\"," + BD + "$C:$C,\"Risk weighting\"");
+    const newS = S(BD + "$I:$I,\"New Logo\"") + "+" + S(BD + "$I:$I,\"Cross Sell\"");
+    if (kind === "base") return "=" + base;
+    if (kind === "full") return "=" + wtd + "-" + rw;
+    if (kind === "wtd") return "=" + wtd;
+    if (kind === "grossFull") return "=IFERROR((" + tied + "-" + tiedRw + ")/" + base + ",\"\")";
+    if (kind === "grossWtd") return "=IFERROR(" + tied + "/" + base + ",\"\")";
+    if (kind === "net") return "=IFERROR((" + wtd + "-(" + newS + "))/" + base + ",\"\")";
+    return "=" + newS;                                                   // "new"
+  };
+  const labels = groups.concat(["All groups"]);
+  const pHdr = r0 + 2;
+  sh.getRange(pHdr, 1, 1, 8).setValues([["Product group", "Baseline $", "Forecast $ (full value)", "Weighted $", "Gross retention (full value)", "Gross retention (weighted)", "Net retention excl. new sales (weighted)", "New sales (weighted $)"]]);
+  sh.getRange(pHdr + 1, 1, labels.length, 1).setValues(labels.map(function (l) { return [l]; }));
+  sh.getRange(pHdr + 1, 2, labels.length, 7).setFormulas(labels.map(function (l, i) {
+    const row = pHdr + 1 + i, wg = i < groups.length;
+    return ["base", "full", "wtd", "grossFull", "grossWtd", "net", "new"].map(function (k) { return fx(row, wg, "$N$3", "$N$4", k); });
+  }));
+  sh.getRange(pHdr + 1, 2, labels.length, 1).setNumberFormat("$#,##0"); sh.getRange(pHdr + 1, 3, labels.length, 2).setNumberFormat("$#,##0");
+  sh.getRange(pHdr + 1, 5, labels.length, 3).setNumberFormat("0.0%"); sh.getRange(pHdr + 1, 8, labels.length, 1).setNumberFormat("$#,##0");
+  sh.getRange(pHdr + labels.length, 1, 1, 8).setFontWeight("bold").setBackground("#F3F6FB");
+  const gridHeads = [pHdr];
+  const qCols = [["Q1 " + year, 1, 3], ["Q2 " + year, 4, 6], ["Q3 " + year, 7, 9], ["Q4 " + year, 10, 12], ["Full year " + year, 1, 12]];
+  [["By quarter: baseline $", "base", "$#,##0"], ["By quarter: gross retention (weighted)", "grossWtd", "0.0%"], ["By quarter: gross retention (full value)", "grossFull", "0.0%"], ["By quarter: net retention excl. new sales (weighted)", "net", "0.0%"]].forEach(function (g, gi) {
+    const t = pHdr + labels.length + 2 + gi * gridRows;
+    sh.getRange(t, 1).setValue(g[0]).setFontWeight("bold");
+    sh.getRange(t + 1, 1, 1, 6).setValues([["Product group"].concat(qCols.map(function (c) { return c[0]; }))]);
+    gridHeads.push(t + 1);
+    sh.getRange(t + 2, 1, labels.length, 1).setValues(labels.map(function (l) { return [l]; }));
+    sh.getRange(t + 2, 2, labels.length, 5).setFormulas(labels.map(function (l, i) {
+      const row = t + 2 + i, wg = i < groups.length;
+      return qCols.map(function (c) { return fx(row, wg, "DATE(" + year + "," + c[1] + ",1)", "DATE(" + year + "," + c[2] + ",1)", g[1]); });
+    }));
+    sh.getRange(t + 2, 2, labels.length, 5).setNumberFormat(g[2]);
+    sh.getRange(t + 1 + labels.length, 1, 1, 6).setFontWeight("bold").setBackground("#F3F6FB");
+  });
   FY27_applyFormats_(sh, fmt);
   sh.getRange(1, 1).setFontWeight("bold").setFontSize(14);
   FY27_styleRows_(sh, heads, w, "#E7EDF6");
+  gridHeads.forEach(function (r) { sh.getRange(r, 1, 1, r === pHdr ? 8 : 6).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); });
   sh.setColumnWidth(1, 430);
   if (w > 1) sh.setColumnWidths(2, w - 1, 125);
   sh.setFrozenRows(0);

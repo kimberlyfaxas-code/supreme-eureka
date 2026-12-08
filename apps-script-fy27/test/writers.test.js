@@ -82,6 +82,17 @@ api.FY27_writeReview_(ss, res, retention);
   assert.ok(byGroup["NURSING COURSE"].team2026 && byGroup["MED COURSE"].team2026 === null);
   api.FY27_writeRetentionGroups_(ss, { models: retention.models, history: retention.history, team2026: retention.team2026, byGroup });
   assert.ok(sheets[CFG.SHEETS.RETENTION_GROUP].writes.length >= 1, "Retention by Group tab written");
+  // forecast period picker (B3) and the by-quarter grids, all formulas over Bridge Data
+  const rg = sheets[CFG.SHEETS.RETENTION_GROUP];
+  assert.strictEqual(rg.cells["3,1"], "Forecast period", "period picker label");
+  assert.strictEqual(rg.cells["3,2"], "Full year " + CFG.FORECAST_YEAR, "period picker starts on the full year");
+  const rgf = ((rg.formulas || []).reduce((a, r) => a.concat(r), [])).concat((rg.formulaLog || []).map((x) => x[2])).filter((f) => typeof f === "string" && f[0] === "=");
+  assert.ok(rg.hidden.indexOf(13) >= 0, "period helper columns are hidden");
+  assert.ok(rgf.some((f) => /^=VLOOKUP\(\$B\$3,\$M\$9:\$O\$\d+,2,FALSE\)$/.test(f)) && rgf.some((f) => /^=VLOOKUP\(\$B\$3,\$M\$9:\$O\$\d+,3,FALSE\)$/.test(f)), "period start / end come from the period table");
+  assert.ok(rgf.filter((f) => /\$N\$3/.test(f) && /\$N\$4/.test(f)).length >= 7 * (CFG.PRODUCT_GROUPS.length + 1), "every cell of the period table follows the picker");
+  assert.ok(rgf.filter((f) => /DATE\(\d{4},4,1\)/.test(f) && /DATE\(\d{4},6,1\)/.test(f)).length >= 4 * (CFG.PRODUCT_GROUPS.length + 1), "the grids have a Q2 column (Apr..Jun)");
+  assert.ok(rgf.every((f) => !/#REF|undefined|NaN/.test(f)), "no broken pieces in the retention formulas");
+  assert.ok(rgf.filter((f) => /'Bridge Data'!\$E:\$E,\$A\d+/.test(f)).length > 40 && rgf.some((f) => !/\$E:\$E/.test(f)), "group rows filter on the group label; the All groups row has no group filter");
 }
 
 const ORG = "001ORGAAAAAAAAA1";
