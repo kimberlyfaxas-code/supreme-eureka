@@ -92,6 +92,15 @@ api.FY27_writeReview_(ss, res, retention);
   assert.ok(rgf.filter((f) => /\$N\$3/.test(f) && /\$N\$4/.test(f)).length >= 7 * (CFG.PRODUCT_GROUPS.length + 1), "every cell of the period table follows the picker");
   assert.ok(rgf.filter((f) => /DATE\(\d{4},4,1\)/.test(f) && /DATE\(\d{4},6,1\)/.test(f)).length >= 4 * (CFG.PRODUCT_GROUPS.length + 1), "the grids have a Q2 column (Apr..Jun)");
   assert.ok(rgf.every((f) => !/#REF|undefined|NaN/.test(f)), "no broken pieces in the retention formulas");
+  // product drill-down: the group picker, the product list read from Bridge Data's Product column (Q), and per-product rows that filter on group + product
+  const dPickRow = Object.keys(rg.cells).map((k) => k.split(",").map(Number)).filter(([r, c]) => c === 1 && rg.cells[r + ",1"] === "Product group for the drill-down").map(([r]) => r)[0];
+  assert.ok(dPickRow, "drill-down group picker label");
+  assert.strictEqual(rg.cells[dPickRow + ",2"], CFG.PRODUCT_GROUPS[0], "drill-down starts on the first product group");
+  assert.ok(rgf.some((f) => /^=IFERROR\(ARRAY_CONSTRAIN\(SORT\(UNIQUE\(FILTER\('Bridge Data'!\$Q\$2:\$Q,'Bridge Data'!\$E\$2:\$E=\$B\$\d+,/.test(f)), "product list = distinct products of the picked group from Bridge Data");
+  assert.ok(rgf.filter((f) => /'Bridge Data'!\$E:\$E,\$B\$\d+,'Bridge Data'!\$Q:\$Q,\$A\d+/.test(f) && /\$N\$3/.test(f)).length >= 7 * 30, "30 product rows x 7 measures filter on group + product and follow the period");
+  // the bridge items carry the product, and the products of a group add up to the group (what the drill-down sums)
+  assert.ok(res.bridge.length && res.bridge.every((x) => typeof x.product === "string"), "every bridge item has a product");
+  assert.ok(res.bridge.some((x) => x.product), "products are filled in on the bridge items");
   assert.ok(rgf.filter((f) => /'Bridge Data'!\$E:\$E,\$A\d+/.test(f)).length > 40 && rgf.some((f) => !/\$E:\$E/.test(f)), "group rows filter on the group label; the All groups row has no group filter");
 }
 
@@ -368,6 +377,7 @@ assert.strictEqual(ovWrites.length, 0);
 {
   api.FY27_writeDashboard_(ss, res, [{ "Crosstab Level 2": "NURSING COURSE", "Transaction Date Group": "Mar-26", "Metric value Sales": "1000" }]);
   assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].writes.length >= 1 && sheets[CFG.SHEETS.DASH_HISTORY].writes.length >= 1, "bridge data and history tabs written");
+  assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].grids.some((g) => g.vals[0] && g.vals[0].indexOf("Product") === 16), "Bridge Data has a Product column (Q), where the Retention by Group drill-down reads it");
   const d = sheets[CFG.SHEETS.DASHBOARD];
   assert.strictEqual(d.charts, 2, "waterfall and trend charts inserted");
   const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");

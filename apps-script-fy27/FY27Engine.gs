@@ -330,12 +330,12 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
   const base = function (L, month, step, amount, tied) {
     if (!amount || Math.abs(amount) < 0.005) return;
     if (!month) return;
-    items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, csm: L.csm || "(none)", account: L.accountName,
+    items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, product: L.productName || "", csm: L.csm || "(none)", account: L.accountName,
       fullId: L.fullId, credit: L.credit || "", category: L.expectation, rating: L.rating, reason: L.reason, key: L.key, source: L.forecastSource });
   };
   // one underlying piece: baseline P in its slot month, forecast F (weighted W) in month fm
   const piece = function (L, fm, slot, P, F, W, category, reason, credit, isManual, source, tiedPiece) {
-    const meta = { productGroup: L.productGroup, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
+    const meta = { productGroup: L.productGroup, productName: L.productName, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
     if (P) base(meta, slot, "Baseline", P, true);
     if (tiedPiece) {
       if (category === "Not Expected" && F === 0) {
