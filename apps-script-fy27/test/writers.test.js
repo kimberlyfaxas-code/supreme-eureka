@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -430,6 +430,13 @@ assert.strictEqual(ovWrites.length, 0);
   api.FY27_writeWhatChanged_(ss);
   assert.ok(/No earlier snapshot to compare with yet/.test(flatOf(sheets[CFG.SHEETS.WHAT_CHANGED].grids[0])));
   Utilities.formatDate = savedFmt;
+}
+
+// Help for this tab: the hover hints as one readable page
+{
+  const h = api.FY27_helpHtml_("Adjustment Lines", [{ label: "Baseline $", text: "These 663 lines total $-794,433 <b>of</b> baseline.\nTreat one as real: add it on Manual Add-Ons." }]);
+  assert.ok(/Adjustment Lines/.test(h) && /Baseline \$/.test(h) && /&lt;b&gt;of&lt;\/b&gt;/.test(h) && /<br>/.test(h), "title, label, escaped text, line breaks");
+  assert.ok(/no column hints/.test(api.FY27_helpHtml_("X", [])), "a tab without hints says so");
 }
 
 // dashboard: data tabs + formulas + charts

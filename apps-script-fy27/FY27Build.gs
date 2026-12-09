@@ -18,6 +18,7 @@ function onOpen() {
     .addSeparator()
     .addItem("Refresh the baseline from the booking crosstab (preview first)", "FY27_refreshBaseline")
     .addItem("Show the Read Me", "FY27_showReadMe")
+    .addItem("Help for this tab (the column hints, in large print)", "FY27_showTabHelp")
     .addItem("Backtest against 2026 forecast", "FY27_runBacktest")
     .addToUi();
 }
@@ -26,6 +27,32 @@ function FY27_showReadMe() {
   const ss = SpreadsheetApp.getActive();
   FY27_ensureReadMe_();
   ss.setActiveSheet(ss.getSheetByName(FY27_CFG.SHEETS.README));
+}
+
+/** The hover hints of a tab, on one readable page: items = [{ label, text }]. */
+function FY27_helpHtml_(sheetName, items) {
+  const esc = function (t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>"); };
+  const body = items.length
+    ? items.map(function (x) { return '<div class="h"><div class="l">' + esc(x.label) + '</div><div class="t">' + esc(x.text) + '</div></div>'; }).join("")
+    : "<p>This tab has no column hints. The Read Me tab (menu FY27 Forecast > Show the Read Me) explains the whole file.</p>";
+  return '<style>body{font:15px/1.5 Arial,sans-serif;color:#202124;margin:16px}h2{margin:0 0 4px;font-size:20px}.s{color:#5f6368;margin-bottom:12px}' +
+    '.h{border-left:4px solid #1a73e8;background:#f1f6fd;padding:8px 12px;margin:0 0 10px}.l{font-weight:bold;font-size:16px}.t{margin-top:2px}</style>' +
+    "<h2>" + esc(sheetName) + "</h2><div class=\"s\">Every column hint on this tab (the grey pop-ups when you hover over a header).</div>" + body;
+}
+
+/** Menu: show every note on the active tab (header hints and the few notes elsewhere) as one large, readable page. */
+function FY27_showTabHelp() {
+  const sh = SpreadsheetApp.getActiveSheet();
+  const rows = Math.max(1, Math.min(sh.getLastRow(), 60)), cols = Math.max(1, sh.getLastColumn());
+  const rng = sh.getRange(1, 1, rows, cols), notes = rng.getNotes(), vals = rng.getValues(), items = [];
+  notes.forEach(function (r, i) {
+    r.forEach(function (n, j) {
+      if (!n) return;
+      const here = FY27_str_(vals[i][j]), head = FY27_str_(vals[0][j]);
+      items.push({ label: i === 0 ? (here || "Column " + (j + 1)) : (here || "Row " + (i + 1)) + (head ? " (" + head + ")" : ""), text: n });
+    });
+  });
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(FY27_helpHtml_(sh.getName(), items)).setWidth(680).setHeight(520), "Help: " + sh.getName());
 }
 
 const FY27_FORECAST_COLUMNS = [

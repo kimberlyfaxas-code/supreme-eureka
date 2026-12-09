@@ -401,3 +401,8 @@ The What Changed tab no longer compares only with the previous refresh (useless 
 **Limits.** Edits made before this version is installed are not in the Change Log (the Overrides tab only holds the latest edit per line, with its Updated By / At and comment). Who comes from `Session.getActiveUser()`, which is filled in for people in the same Google Workspace domain as the owner; for anyone else the log says "(unknown)". Manual Add-Ons and Merges edits are not logged. A change the data made (a new cohort, a refreshed actual, a rating change from Salesforce) has no editor: its movers row shows the reason and a blank *Edited by*. The tab is now built after the Run Log row and snapshot of the refresh, so "now" is always this refresh.
 
 **Snapshots for daily refreshes.** With `SNAPSHOT_THIN_DAILY` (true), every refresh of today is kept but earlier days are thinned to their last refresh; then only the newest `SNAPSHOT_KEEP` (60) blocks stay, which is about two months of daily history (each block is about 2,800 rows, so around 170,000 rows; lower `SNAPSHOT_KEEP` if the file gets slow).
+
+## Dec 9: Help for this tab
+
+The grey hover hints on column headers are easy to forget and Apps Script cannot make them larger or change their style. New menu item **FY27 Forecast > Help for this tab** shows every hint on the open tab on one large, readable page (blue-edged cards, one per column). It reads the notes live, so it always matches the tab.
+
