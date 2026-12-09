@@ -2775,6 +2775,131 @@ function FY27_whatChanged_(prevRows, lines, topN) {
   };
 }
 
+/* ---------------- what changed over a week, who changed it, snapshot thinning ---------------- */
+
+/** What the What Changed tab can be compared with (the picker on that tab). */
+const FY27_WC_MODES = ["Start of this week (Mon)", "Last refresh", "7 days ago", "Start of last week (Mon)", "Start of this month"];
+
+function FY27_addDays_(ymd, n) {
+  const p = String(ymd).split("-").map(Number);
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+  const z = function (v) { return (v < 10 ? "0" : "") + v; };
+  return d.getUTCFullYear() + "-" + z(d.getUTCMonth() + 1) + "-" + z(d.getUTCDate());
+}
+
+/**
+ * Which earlier snapshot to compare with. stamps = the stamps of the EARLIER snapshots, ascending ("yyyy-MM-dd HH:mm:ss", text), nowStamp = this build.
+ * "Start of this week (Mon)" = the last snapshot taken before this Monday 00:00 (i.e. how the forecast stood when the prior calendar week ended); "Start of last week (Mon)" the
+ * same for the Monday before; "7 days ago" = the last snapshot at or before this time a week ago; "Start of this month"; "Last refresh" = the previous snapshot.
+ * When nothing is old enough yet the oldest snapshot is used and fallback is true. Returns { stamp, fallback } or null when there are no earlier snapshots.
+ */
+function FY27_compareStamp_(stamps, nowStamp, mode) {
+  if (!stamps || !stamps.length) return null;
+  const now = String(nowStamp), d = now.slice(0, 10), time = now.slice(10);
+  if (mode === "Last refresh") return { stamp: stamps[stamps.length - 1], fallback: false };
+  const dow = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay();
+  const monday = FY27_addDays_(d, -((dow + 6) % 7));
+  let limit, inclusive = false;
+  if (mode === "Start of last week (Mon)") limit = FY27_addDays_(monday, -7) + " 00:00:00";
+  else if (mode === "7 days ago") { limit = FY27_addDays_(d, -7) + time; inclusive = true; }
+  else if (mode === "Start of this month") limit = d.slice(0, 8) + "01 00:00:00";
+  else limit = monday + " 00:00:00";
+  let pick = null;
+  stamps.forEach(function (s) { const t = String(s); if (inclusive ? t <= limit : t < limit) pick = t; });
+  return pick === null ? { stamp: String(stamps[0]), fallback: true } : { stamp: pick, fallback: false };
+}
+
+/** The input fields a CSM can change on the CSM tab: [Overrides tab field, name shown, Calc column holding what the model said]. */
+const FY27_EDIT_FIELDS = [["Override Month", "Forecast Month", "Calc: Month"], ["Override Amount", "Forecast $", "Calc: Amount"], ["Forecast Category", "Forecast Category", "Calc: Category"],
+  ["Not Expected Reason", "Not Expected Reason", "Calc: Reason"], ["Roster Stage", "Roster Stage", "Calc: Stage"], ["CSM Override", "CSM", "Calc: CSM"], ["Comment", "Comment", null]];
+
+/**
+ * What one edit on the CSM tab changed, as [{ label, from, to }]. prev = the earlier saved override of that line (object by Overrides field, or null), rec = the record now,
+ * calc = what the model said (object keyed by the Calc: column names), ne = the line is now Not Expected. "From" is the earlier override, else what the model said; "to" the new
+ * override, else back to what the model says. Picking a reason alone sets Not Expected, so the category is shown as changed too.
+ */
+function FY27_csmEditFields_(prev, rec, calc, ne) {
+  prev = prev || {}; calc = calc || {};
+  const norm = function (field, v) {
+    const t = FY27_str_(v);
+    if (t === "") return "";
+    if (field === "Override Month") return FY27_monthKey_(v) || t;
+    if (field === "Override Amount") return String(Math.round(FY27_num_(v) * 100) / 100);
+    return t;
+  };
+  const out = [];
+  FY27_EDIT_FIELDS.forEach(function (f) {
+    const had = FY27_str_(prev[f[0]]) !== "";
+    const model = f[2] ? norm(f[0], calc[f[2]]) : "";
+    const from = had ? norm(f[0], prev[f[0]]) : model;
+    let to = FY27_str_(rec[f[0]]) !== "" ? norm(f[0], rec[f[0]]) : model;
+    if (f[0] === "Forecast Category" && FY27_str_(rec[f[0]]) === "" && ne) to = "Not Expected";
+    if (f[0] === "Comment") { to = FY27_str_(rec[f[0]]); }
+    if (from !== to) out.push({ label: f[1], from: from, to: to });
+  });
+  return out;
+}
+
+/** Change Log rows: [When, Who, Tab, Account, Product, Line Key, Field, From, To, Comment], one per changed field. The comment is the one typed with the edit. */
+const FY27_CHANGE_LOG_HEADER = ["When", "Who", "Tab", "Account", "Product", "Line Key", "Field", "From", "To", "Comment"];
+function FY27_changeEntries_(o) {
+  return (o.fields || []).filter(function (f) { return FY27_str_(f.from) !== FY27_str_(f.to); }).map(function (f) {
+    return [o.when, o.who || "(unknown)", o.tab, o.account || "", o.product || "", o.key || "", f.label, f.from, f.to, f.label === "Comment" ? "" : (o.comment || "")];
+  });
+}
+
+/**
+ * Attach who changed each mover and what they typed. entries = Change Log rows as objects (by header); only entries after sinceStamp count. Each mover gets
+ * edit = { who, when, text, comment, count } for the latest edit on its line key (count = how many edits fell in the window), or null.
+ */
+function FY27_attachEdits_(movers, entries, sinceStamp) {
+  const by = {};
+  (entries || []).forEach(function (e) {
+    const w = FY27_str_(e["When"]);
+    if (!w || w <= String(sinceStamp)) return;
+    const k = FY27_str_(e["Line Key"]);
+    if (k) (by[k] = by[k] || []).push(e);
+  });
+  (movers || []).forEach(function (x) {
+    const es = (by[FY27_str_(x.line && x.line.key)] || []).slice().sort(function (a, b) { return FY27_str_(a["When"]) < FY27_str_(b["When"]) ? -1 : FY27_str_(a["When"]) > FY27_str_(b["When"]) ? 1 : 0; });
+    if (!es.length) { x.edit = null; return; }
+    const last = es[es.length - 1];
+    const same = es.filter(function (e) { return e["When"] === last["When"] && e["Who"] === last["Who"]; });
+    const shown = function (v) { return FY27_str_(v) === "" ? "(blank)" : FY27_str_(v); };
+    let comment = "";
+    for (let i = es.length - 1; i >= 0 && !comment; i--) comment = FY27_str_(es[i]["Comment"]) || (es[i]["Field"] === "Comment" ? FY27_str_(es[i]["To"]) : "");
+    const edited = [];
+    es.forEach(function (e) { if (edited.indexOf(e["When"] + "|" + e["Who"]) < 0) edited.push(e["When"] + "|" + e["Who"]); });
+    x.edit = { who: last["Who"], when: last["When"], comment: comment, count: edited.length,
+      text: same.filter(function (e) { return e["Field"] !== "Comment"; }).map(function (e) { return e["Field"] + ": " + shown(e["From"]) + " -> " + shown(e["To"]); }).join("; ") };
+  });
+  return movers;
+}
+
+/**
+ * Which snapshot rows to delete. stamps = the stamp of every data row (ascending, a block is contiguous). With thinDaily, every block of the newest day stays but only the
+ * LAST block of each earlier day does; then only the newest `keep` blocks stay. Returns [{ from, count }] (0-based offsets into stamps), last range first so they can be deleted in turn.
+ */
+function FY27_snapshotDeletePlan_(stamps, keep, thinDaily) {
+  const blocks = [];
+  (stamps || []).forEach(function (s, i) { const b = blocks[blocks.length - 1]; if (b && b.stamp === String(s)) b.count++; else blocks.push({ stamp: String(s), from: i, count: 1 }); });
+  let kept = blocks.slice();
+  if (thinDaily && blocks.length) {
+    const today = blocks[blocks.length - 1].stamp.slice(0, 10), lastOfDay = {};
+    blocks.forEach(function (b, i) { lastOfDay[b.stamp.slice(0, 10)] = i; });
+    kept = blocks.filter(function (b, i) { return b.stamp.slice(0, 10) === today || lastOfDay[b.stamp.slice(0, 10)] === i; });
+  }
+  const n = Math.max(1, Number(keep) || 30);
+  if (kept.length > n) kept = kept.slice(kept.length - n);
+  const keepFrom = {}; kept.forEach(function (b) { keepFrom[b.from] = true; });
+  const merged = [];
+  blocks.filter(function (b) { return !keepFrom[b.from]; }).forEach(function (b) {
+    const m = merged[merged.length - 1];
+    if (m && m.from + m.count === b.from) m.count += b.count; else merged.push({ from: b.from, count: b.count });
+  });
+  return merged.reverse();
+}
+
 /** The "Read Me" tab text for CSMs. */
 function FY27_readmeLines_(cfg) {
   const w = cfg.WEIGHTS || {};
@@ -2860,6 +2985,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_WC_MODES: FY27_WC_MODES, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }

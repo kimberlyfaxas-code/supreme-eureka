@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -219,6 +219,16 @@ assert.strictEqual(ovWrites[0][0][7], "Lost");
 assert.strictEqual(ovWrites[0][0][4], "", "unchanged amount is not an override");
 assert.strictEqual(ovWrites[0][0][5], "", "unchanged month is not an override");
 assert.strictEqual(ovWrites[0][0][10], "csm@example.com");
+{
+  const cl = sheets[CFG.SHEETS.CHANGE_LOG];
+  assert.ok(cl, "the Change Log tab is created by the first edit");
+  const logged = [].concat(...cl.grids.filter((g) => g.r === 2 && g.vals[0].length === 10).map((g) => g.vals));
+  const byField = {}; logged.forEach((r) => { byField[r[6]] = r; });
+  assert.deepStrictEqual([byField["Forecast Category"][1], byField["Forecast Category"][7], byField["Forecast Category"][8]], ["csm@example.com", "Expected", "Not Expected"], "who moved it, from and to");
+  assert.deepStrictEqual([byField["Not Expected Reason"][7], byField["Not Expected Reason"][8], byField["Not Expected Reason"][2]], ["", "Lost", "CSM"]);
+  assert.strictEqual(byField["Forecast Category"][5], "KEY|1");
+  assert.ok(!byField["Forecast Month"] && !byField["Forecast $"], "unchanged fields are not logged");
+}
 assert.strictEqual(csm2.cells["2," + (hdr.indexOf("Forecast $") + 1)], 0, "a Not Expected line reads $0 on the tab straight away");
 assert.ok(/line shows \$0 now/.test(String(csm2.cells["2," + (hdr.indexOf("Saved?") + 1)])), "Saved? says so: " + csm2.cells["2," + (hdr.indexOf("Saved?") + 1)]);
 // typing over the CSM cell: saved in the new "CSM Override" column of the Overrides tab
@@ -261,6 +271,8 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(ow.length, 1, "OTC tag written to the OTC Tags store");
   assert.strictEqual(ow[0][0][0], "O:1");
   assert.strictEqual(ow[0][0][5], "Bad OTC data - exclude");
+  const otcLog = [].concat(...sheets[CFG.SHEETS.CHANGE_LOG].grids.filter((g) => g.vals[0].length === 10 && g.vals[0][2] === "OTC Review").map((g) => g.vals));
+  assert.deepStrictEqual([otcLog[0][1], otcLog[0][5], otcLog[0][6], otcLog[0][8]], ["csm@example.com", "O:1", "Tag", "Bad OTC data - exclude"], "an OTC tag edit is logged with who");
 }
 
 // Baseline Review tab, its store, and the edit sync
@@ -283,6 +295,8 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(tw.length, 1, "tag written to the Baseline Tags store");
   assert.strictEqual(tw[0][0][0], "k|1");
   assert.strictEqual(tw[0][0][5], "Data error - remove from baseline");
+  const baseLog = [].concat(...sheets[CFG.SHEETS.CHANGE_LOG].grids.filter((g) => g.vals[0].length === 10 && g.vals[0][2] === "Baseline Review").map((g) => g.vals));
+  assert.deepStrictEqual([baseLog[0][1], baseLog[0][5], baseLog[0][6], baseLog[0][7], baseLog[0][8]], ["csm@example.com", "k|1", "Tag", "", "Data error - remove from baseline"], "a baseline tag edit is logged: from blank to the tag");
 }
 
 // Baseline refresh from the crosstab: preview tab and apply
@@ -319,7 +333,7 @@ assert.strictEqual(ovWrites.length, 0);
     { key: "k2", csm: "", accountName: "Gone U", productGroup: "MED COURSE", rating: "Black", expectation: "Not Expected", reason: "Lost", forecastMonth: "", forecastAmount: 0, weight: 0, weightedAmount: 0 }];
   const store = []; let maxRows = 5, deleted = 0, numFmt = [];
   const snap = { writes: [], getLastRow: () => 1 + store.length, getLastColumn: () => 17, getMaxRows: () => maxRows, insertRowsAfter: (_, n) => { maxRows += n; }, setFrozenRows() { return snap; },
-    deleteRows: (start, n) => { assert.strictEqual(start, 2); store.splice(0, n); deleted += n; },
+    deleteRows: (start, n) => { store.splice(start - 2, n); deleted += n; },
     getRange: (r, c, nr, nc) => ({
       setValues(vals) { if (r === 1) return this; assert.strictEqual(r, 2 + store.length, "appends below the last row"); vals.forEach((v) => { assert.strictEqual(v.length, 17); store.push(v); }); return this; },
       setNumberFormat(f) { numFmt.push([c, f]); return this; }, setValue() { return this; }, setFontWeight() { return this; }, setBackground() { return this; }, setWrap() { return this; },
@@ -337,6 +351,16 @@ assert.strictEqual(ovWrites.length, 0);
   assert.strictEqual(store.length, 4, "the oldest snapshot is pruned once there are more than SNAPSHOT_KEEP");
   assert.deepStrictEqual([...new Set(store.map((v) => v[0]))], ["2026-12-07 17:31:00", "2026-12-07 17:32:00"]);
   assert.strictEqual(deleted, 2);
+  // thinning: refreshing daily keeps every refresh of today, but only the last of each earlier day
+  store.length = 0; deleted = 0; CFG.SNAPSHOT_KEEP = 60;
+  const stampsSeq = ["2026-12-07 08:00:00", "2026-12-07 17:00:00", "2026-12-08 08:00:00", "2026-12-08 09:00:00", "2026-12-09 08:00:00"]; let q = 0;
+  Utilities.formatDate = () => stampsSeq[q++];
+  stampsSeq.forEach(() => api.FY27_appendSnapshot_(sst, { lines }));
+  assert.deepStrictEqual([...new Set(store.map((v) => v[0]))], ["2026-12-07 17:00:00", "2026-12-08 09:00:00", "2026-12-09 08:00:00"], "the last refresh of each earlier day, plus today");
+  CFG.SNAPSHOT_THIN_DAILY = false; store.length = 0; q = 0;
+  stampsSeq.forEach(() => api.FY27_appendSnapshot_(sst, { lines }));
+  assert.strictEqual(new Set(store.map((v) => v[0])).size, 5, "thinning can be switched off");
+  CFG.SNAPSHOT_THIN_DAILY = true; CFG.SNAPSHOT_KEEP = 2; q = 0; Utilities.formatDate = () => "2026-12-07 17:3" + (q++) + ":00";
   assert.strictEqual(store[0][8], "Expected"); assert.strictEqual(store[1][7], "Black"); assert.strictEqual(store[1][8], "Not Expected");
   assert.ok(store[0][10] instanceof Date && store[1][10] === "", "forecast month is a date, blank when there is none");
   assert.ok(numFmt.some((x) => x[0] === 1 && x[1] === "@"), "stamp column is text");
@@ -345,32 +369,67 @@ assert.strictEqual(ovWrites.length, 0);
   CFG.SNAPSHOT_EACH_REFRESH = true; CFG.SNAPSHOT_KEEP = savedKeep; Utilities.formatDate = saved;
 }
 
-// What Changed: compares this build with the last Run Log row and the last Forecast Snapshots block
+// What Changed: the last snapshot against the one picked in B3 (default: the end of the prior calendar week), totals from the Run Log, who changed what from the Change Log
 {
   const mk = (name, header, rows) => { const sh = makeSheet(name); sh.getLastRow = () => 1 + rows.length; sh.getLastColumn = () => header.length;
     sh.readValues = (r, c, nr, nc) => { const all = [header].concat(rows); return all.slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)); }; sheets[name] = sh; return sh; };
+  const pad2 = (n) => (n < 10 ? "0" : "") + n;
+  const savedFmt = Utilities.formatDate;
+  Utilities.formatDate = (d) => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
   const snapHdr = ["Snapshot", "Line Key", "CSM", "Account Name", "Parent Account", "Product Group", "Product Name", "Rating", "Forecast Category", "Not Expected Reason", "Forecast Month", "Forecast $ (full)", "Weight", "Weighted $", "Weight Basis", "Full ID", "Baseline $"];
-  const sRow = (stamp, key, rating, cat, wt, base) => [stamp, key, "A", "Acct " + key, "", "NURSING COURSE", "", rating, cat, "", new Date(2027, 1, 1), 1000, 1, wt, "", "", base];
-  mk(CFG.SHEETS.SNAPSHOTS, snapHdr, [sRow("old", "z", "Green", "Expected", 9, 9), sRow("2026-12-07 17:38:00", "a", "Green", "Expected", 1000, 800), sRow("2026-12-07 17:38:00", "b", "Green", "Expected", 1000, 1000)]);
-  mk(CFG.SHEETS.RUN_LOG, ["Built", "Baseline $", "Forecast lines", "Forecast $ (full)", "Weighted $", "Pending $ (weighted)"], [[new Date(2026, 11, 7, 17, 38), 1800, 2, 2000, 2000, 0]]);
+  const sRow = (stamp, key, rating, cat, full, wt, base, reason) => [stamp, key, "A", "Acct " + key, "", "NURSING COURSE", "", rating, cat, reason || "", new Date(2027, 1, 1), full, 1, wt, "", "", base];
+  // 12-04 = the end of the prior week; 12-07 = Monday; 12-09 (Wednesday) = now
+  mk(CFG.SHEETS.SNAPSHOTS, snapHdr, [sRow("2026-12-04 17:00:05", "a", "Green", "Expected", 1000, 1000, 800), sRow("2026-12-04 17:00:05", "b", "Green", "Expected", 1000, 1000, 1000),
+    sRow("2026-12-07 17:00:05", "a", "Green", "Expected", 1100, 1100, 1100), sRow("2026-12-07 17:00:05", "b", "Green", "Expected", 1000, 1000, 1000),
+    sRow("2026-12-09 08:00:05", "a", "Green", "Expected", 1200, 1200, 1200), sRow("2026-12-09 08:00:05", "b", "Black", "Not Expected", 0, 0, 1000, "Lost")]);
+  mk(CFG.SHEETS.RUN_LOG, ["Built", "Baseline $", "Forecast lines", "Forecast $ (full)", "Weighted $", "Pending $ (weighted)"],
+    [[new Date(2026, 11, 4, 17, 0, 0), 1800, 2, 2000, 2000, 0], [new Date(2026, 11, 7, 17, 0, 0), 2100, 2, 2100, 2100, 0], [new Date(2026, 11, 9, 8, 0, 0), 2200, 2, 1200, 1200, 0]]);
+  mk(CFG.SHEETS.CHANGE_LOG, api.FY27_CHANGE_LOG_HEADER || ["When", "Who", "Tab", "Account", "Product", "Line Key", "Field", "From", "To", "Comment"], [
+    ["2026-12-01 09:00:00", "old@x.edu", "CSM", "Acct b", "", "b", "Comment", "", "before the window", ""],
+    ["2026-12-08 10:00:00", "kim@x.edu", "CSM", "Acct b", "NURSING COURSE / RN", "b", "Forecast Category", "Expected", "Not Expected", "Lost to a competitor"],
+    ["2026-12-08 10:00:00", "kim@x.edu", "CSM", "Acct b", "NURSING COURSE / RN", "b", "Not Expected Reason", "", "Lost", "Lost to a competitor"]]);
   delete sheets[CFG.SHEETS.WHAT_CHANGED];
-  const lines = [{ key: "a", accountName: "Acct a", csm: "A", productGroup: "NURSING COURSE", rating: "Green", expectation: "Expected", forecastMonth: "2027-02", forecastAmount: 1200, weight: 1, weightedAmount: 1200, baselineAmount: 1200 },
-    { key: "b", accountName: "Acct b", csm: "A", productGroup: "NURSING COURSE", rating: "Black", expectation: "Not Expected", forecastMonth: "2027-02", forecastAmount: 0, weight: 0, weightedAmount: 0, baselineAmount: 1000 }];
-  const result = { lines, stats: { baseline: { tableau: 2200, adjustmentsTab: 0 }, lines: 2, total: 1200, totalWeighted: 1200 }, baselineRows: [] };
-  const wc = api.FY27_writeWhatChanged_(ss, result);
+  const wc = api.FY27_writeWhatChanged_(ss);
   const sh = sheets[CFG.SHEETS.WHAT_CHANGED];
   assert.ok(sh && sh.writes.length >= 1, "the tab is written");
-  const grid = sh.grids[0].vals, flat = grid.map((r) => r.join("|")).join("\n");
-  assert.ok(/Compared with the refresh built 2026-12-07 17:38/.test(flat) || /Compared with the refresh built/.test(flat), "says what it was compared with");
-  assert.ok(/Baseline \$ \(what clients booked in 2026\)\|1800\|2200\|400/.test(flat), "baseline total moved from the last Run Log row: " + flat.slice(0, 400));
+  const flatOf = (g) => g.vals.map((r) => r.join("|")).join("\n");
+  let grid = sh.grids[sh.grids.length - 1], flat = flatOf(grid);
+  assert.ok(/^What changed since the start of this week \(mon\)/i.test(grid.vals[0][0]), "title says what it compares with: " + grid.vals[0][0]);
+  assert.strictEqual(grid.vals[2][0], "Compare with"); assert.strictEqual(grid.vals[2][1], "Start of this week (Mon)", "the picker sits in B3 and defaults to the prior week's end");
+  assert.ok(/as it stood at 2026-12-04 17:00:05; now = 2026-12-09 08:00:05/.test(grid.vals[2][2]), grid.vals[2][2]);
+  assert.ok(/Baseline \$ \(what clients booked last year\)\|1800\|2200\|400/.test(flat), "totals: the Run Log row of the compare refresh against the latest: " + flat.slice(0, 500));
   assert.ok(/Rating changed\|1\|-1000/.test(flat), "the Green to Black line is a rating change");
   assert.ok(/Baseline changed\|1\|200\|400/.test(flat), "a line whose baseline grew is named as a baseline change");
   assert.strictEqual(wc.totalDelta, 200 - 1000);
-  assert.ok(/Biggest movers/.test(flat) && /Acct b/.test(flat));
-  // no earlier refresh at all: still writes, with a note
+  assert.ok(grid.vals.some((r) => r[12] === "Edited by" && r[13] === "What they changed" && r[14] === "Their comment"), "the movers table has who / what / comment columns");
+  const bRow = grid.vals.find((r) => r[0] === "Acct b" && r[3] === "Rating changed");
+  assert.strictEqual(bRow[12], "kim@x.edu"); assert.strictEqual(bRow[13], "Forecast Category: Expected -> Not Expected; Not Expected Reason: (blank) -> Lost");
+  assert.strictEqual(bRow[14], "Lost to a competitor"); assert.strictEqual(bRow[15], "2026-12-08 10:00:00"); assert.strictEqual(bRow[7], "Not Expected (Lost)", "category now names the reason");
+  assert.ok(/Edits made by people in this period/.test(flat) && /Acct b\|2026-12-08 10:00:00\|kim@x.edu\|CSM/.test(flat), "the edit list shows when and who");
+  assert.ok(!/before the window/.test(flat), "an edit made before the compare point is left out");
+  // the picker: B3 = "Last refresh" compares with the 12-07 snapshot and the Run Log row of that refresh; typing in B3 redraws the tab
+  const rg = sh.getRange; sh.getRange = (r, c, nr, nc) => { const g = rg(r, c, nr, nc); if (r === 3 && c === 2) g.getValue = () => "Last refresh"; return g; };
+  const before = sh.grids.length;
+  api.FY27_onEdit_({ range: sh.getRange(3, 2, 1, 1) });
+  assert.ok(sh.grids.length > before, "editing B3 redraws the tab");
+  grid = sh.grids[sh.grids.length - 1]; flat = flatOf(grid);
+  assert.strictEqual(grid.vals[2][1], "Last refresh"); assert.ok(/^What changed since the last refresh/.test(grid.vals[0][0]));
+  assert.ok(/Baseline \$ \(what clients booked last year\)\|2100\|2200\|100/.test(flat), "totals now against the 12-07 refresh: " + flat.slice(0, 500));
+  const n2 = sh.grids.length; api.FY27_onEdit_({ range: sh.getRange(5, 1, 1, 1) });
+  assert.strictEqual(sh.grids.length, n2, "editing elsewhere on the tab does nothing");
+  // a pick with nothing old enough falls back to the oldest snapshot and says so
+  sh.getRange = (r, c, nr, nc) => { const g = rg(r, c, nr, nc); if (r === 3 && c === 2) g.getValue = () => "Start of last week (Mon)"; return g; };
+  api.FY27_writeWhatChanged_(ss);
+  assert.ok(/oldest snapshot kept \(2026-12-04 17:00:05\)/.test(sh.grids[sh.grids.length - 1].vals[2][2]), "fallback is flagged");
+  // no earlier snapshot at all: still writes, with a note, and keeps the picker
   delete sheets[CFG.SHEETS.WHAT_CHANGED]; delete sheets[CFG.SHEETS.SNAPSHOTS]; delete sheets[CFG.SHEETS.RUN_LOG];
-  api.FY27_writeWhatChanged_(ss, result);
-  assert.ok(/No earlier refresh to compare/.test(sheets[CFG.SHEETS.WHAT_CHANGED].grids[0].vals.map((r) => r.join("|")).join("\n")));
+  api.FY27_writeWhatChanged_(ss);
+  assert.ok(/No snapshot yet/.test(flatOf(sheets[CFG.SHEETS.WHAT_CHANGED].grids[0])));
+  mk(CFG.SHEETS.SNAPSHOTS, snapHdr, [sRow("2026-12-09 08:00:05", "a", "Green", "Expected", 1200, 1200, 1200)]);
+  delete sheets[CFG.SHEETS.WHAT_CHANGED];
+  api.FY27_writeWhatChanged_(ss);
+  assert.ok(/No earlier snapshot to compare with yet/.test(flatOf(sheets[CFG.SHEETS.WHAT_CHANGED].grids[0])));
+  Utilities.formatDate = savedFmt;
 }
 
 // dashboard: data tabs + formulas + charts

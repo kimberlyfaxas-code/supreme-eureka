@@ -15,6 +15,7 @@ const FY27_CFG = {
     OTC_TAGS: "OTC Tags",
     RUN_LOG: "Run Log",
     WHAT_CHANGED: "What Changed",       // what moved since the previous refresh (totals, reasons, product groups, biggest movers); rewritten every refresh
+    CHANGE_LOG: "Change Log",          // append-only: who changed what on a CSM / review tab, when, from and to, with their comment
     SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
     PRIOR_LOSS_LIST: "Prior Loss List",     // paste: last year's lost-accounts list (your own analysis)
     PRIOR_LOSS_CHECK: "Prior Loss Check",   // output: which of those accounts still carry forecast
@@ -160,8 +161,12 @@ const FY27_CFG = {
   // Forecast snapshots: every refresh appends one block of rows (every forecast line: rating, category, month, full and weighted $) to the SNAPSHOTS tab, so you
   // can see later what moved and why (a rating change, a CSM override, new data). The oldest blocks are deleted once there are more than SNAPSHOT_KEEP.
   SNAPSHOT_EACH_REFRESH: true,
-  SNAPSHOT_KEEP: 30,
+  SNAPSHOT_KEEP: 60,               // blocks kept (newest). With SNAPSHOT_THIN_DAILY, only the LAST refresh of each earlier day is kept, so 60 blocks reach back about two months
+  SNAPSHOT_THIN_DAILY: true,       // refresh daily (or more): keep every refresh of today, then only the last one of each earlier day
   WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
+  WHAT_CHANGED_DEFAULT: "Start of this week (Mon)",   // what the What Changed tab compares with until someone picks another option (B3 on that tab)
+  WHAT_CHANGED_EDITS: 100,        // rows on the "edits made by people" list of the What Changed tab
+  CHANGE_LOG_KEEP: 20000,         // rows kept on the Change Log tab (newest)
 
   // Gray / black accounts: ignore OTC roster-chasing cohorts (no cohort code). OTC may not know about
   // teach-outs or dropped accounts, so only rebookings of existing cohorts are used. Black accounts also do not

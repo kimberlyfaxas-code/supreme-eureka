@@ -2075,4 +2075,68 @@ function test82() {
   assert.ok(r.lines.filter((l) => String(l.productGroup || "").trim()).every((l) => !l.flags.some((f) => /^No product group/.test(f))), "lines with a group are not");
   assert.strictEqual(E.FY27_severity_ ? E.FY27_severity_("No product group: x") : "High", "High");
 }
+
+// What Changed over a week: which snapshot to compare with, who changed what, snapshot thinning
+{
+  // 2026-12-09 is a Wednesday; this week's Monday is 2026-12-07
+  const st = ["2026-11-30 08:00:00", "2026-12-04 17:00:00", "2026-12-05 09:00:00", "2026-12-07 08:00:00", "2026-12-08 08:00:00"];
+  const now = "2026-12-09 08:00:00";
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Start of this week (Mon)").stamp, "2026-12-05 09:00:00", "the last refresh before Monday = how the prior week ended");
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Last refresh").stamp, "2026-12-08 08:00:00");
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "7 days ago").stamp, "2026-11-30 08:00:00", "the last snapshot at or before 12-02 08:00");
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Start of last week (Mon)").stamp, "2026-11-30 08:00:00", "last Monday 11-30 00:00: nothing is before it, so it falls back to the oldest");
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Start of last week (Mon)").fallback, true);
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Start of this month").stamp, "2026-11-30 08:00:00");
+  assert.strictEqual(E.FY27_compareStamp_(st, now, "Start of this week (Mon)").fallback, false);
+  assert.strictEqual(E.FY27_compareStamp_(["2026-12-08 08:00:00"], now, "Start of this week (Mon)").fallback, true, "nothing old enough: oldest, flagged");
+  assert.strictEqual(E.FY27_compareStamp_([], now, "Last refresh"), null);
+  assert.strictEqual(E.FY27_compareStamp_(st, "2026-12-07 09:00:00", "Start of this week (Mon)").stamp, "2026-12-05 09:00:00", "on a Monday it is still the prior week's end");
+  assert.strictEqual(E.FY27_compareStamp_(st, "2026-12-13 09:00:00", "Start of this week (Mon)").stamp, "2026-12-05 09:00:00", "a Sunday belongs to the week that began the Monday before");
+
+  // CSM edit: who moved it to Lost
+  const calc = { "Calc: Month": "2027-02", "Calc: Amount": 1000, "Calc: Category": "Expected", "Calc: Reason": "", "Calc: Stage": "", "Calc: CSM": "Pat" };
+  let rec = { "Override Amount": "", "Override Month": "", "Forecast Category": "Not Expected", "Not Expected Reason": "Lost", "Roster Stage": "", "CSM Override": "", "Comment": "Closed per Dana" };
+  let fields = E.FY27_csmEditFields_(null, rec, calc, true);
+  assert.deepStrictEqual(fields.map((f) => [f.label, f.from, f.to]), [["Forecast Category", "Expected", "Not Expected"], ["Not Expected Reason", "", "Lost"], ["Comment", "", "Closed per Dana"]]);
+  // reason typed alone (category left to the model) still reads as Not Expected
+  fields = E.FY27_csmEditFields_(null, { "Not Expected Reason": "Lost" }, calc, true);
+  assert.deepStrictEqual(fields.map((f) => [f.label, f.from, f.to]), [["Forecast Category", "Expected", "Not Expected"], ["Not Expected Reason", "", "Lost"]]);
+  // editing again: from = the earlier override; clearing puts it back to the model value
+  fields = E.FY27_csmEditFields_({ "Forecast Category": "Not Expected", "Not Expected Reason": "Lost", "Comment": "Closed per Dana" }, { "Comment": "Closed per Dana" }, calc, false);
+  assert.deepStrictEqual(fields.map((f) => [f.label, f.from, f.to]), [["Forecast Category", "Not Expected", "Expected"], ["Not Expected Reason", "Lost", ""]], "the comment did not change");
+  fields = E.FY27_csmEditFields_(null, { "Override Month": "2027-04", "Override Amount": 750 }, calc, false);
+  assert.deepStrictEqual(fields.map((f) => [f.label, f.from, f.to]), [["Forecast Month", "2027-02", "2027-04"], ["Forecast $", "1000", "750"]]);
+  const rows = E.FY27_changeEntries_({ when: "2026-12-09 08:05:00", who: "pat@x.edu", tab: "CSM", account: "Acme", product: "NURSING / RN", key: "k1", comment: "Closed per Dana", fields: E.FY27_csmEditFields_(null, { "Forecast Category": "Not Expected", "Comment": "Closed per Dana" }, calc, true) });
+  assert.strictEqual(rows.length, 2);
+  assert.deepStrictEqual(rows[0], ["2026-12-09 08:05:00", "pat@x.edu", "CSM", "Acme", "NURSING / RN", "k1", "Forecast Category", "Expected", "Not Expected", "Closed per Dana"]);
+  assert.strictEqual(rows[1][6], "Comment"); assert.strictEqual(rows[1][9], "", "the comment row does not repeat itself");
+  assert.strictEqual(E.FY27_changeEntries_({ when: "w", fields: [{ label: "x", from: "a", to: "a" }] }).length, 0, "nothing logged when nothing changed");
+  assert.strictEqual(E.FY27_changeEntries_({ when: "w", tab: "CSM", fields: [{ label: "x", from: "a", to: "b" }] })[0][1], "(unknown)", "who is unknown when Google will not say");
+
+  // attach the edits to the movers
+  const H = E.FY27_CHANGE_LOG_HEADER, ent = (a) => { const o = {}; H.forEach((h, i) => { o[h] = a[i]; }); return o; };
+  const log = [ent(["2026-12-01 09:00:00", "old@x.edu", "CSM", "Acme", "", "k1", "Forecast Category", "Expected", "At Risk", ""]),
+    ent(["2026-12-08 10:00:00", "kim@x.edu", "CSM", "Acme", "", "k1", "Forecast Category", "Expected", "Not Expected", "Lost to a competitor"]),
+    ent(["2026-12-08 10:00:00", "kim@x.edu", "CSM", "Acme", "", "k1", "Not Expected Reason", "", "Lost", "Lost to a competitor"]),
+    ent(["2026-12-08 10:00:00", "kim@x.edu", "CSM", "Acme", "", "k1", "Comment", "", "Lost to a competitor", ""]),
+    ent(["2026-12-08 12:00:00", "pat@x.edu", "CSM", "Acme", "", "k1", "Comment", "Lost to a competitor", "Confirmed lost", ""])];
+  const mv = E.FY27_attachEdits_([{ line: { key: "k1" } }, { line: { key: "k2" } }], log, "2026-12-05 09:00:00");
+  assert.strictEqual(mv[1].edit, null, "no edit on k2");
+  assert.strictEqual(mv[0].edit.who, "pat@x.edu", "the latest editor");
+  assert.strictEqual(mv[0].edit.count, 2, "two edits since the compare point; the one before it is ignored");
+  assert.strictEqual(mv[0].edit.comment, "Confirmed lost");
+  const mv2 = E.FY27_attachEdits_([{ line: { key: "k1" } }], log.slice(0, 4), "2026-12-05 09:00:00");
+  assert.strictEqual(mv2[0].edit.text, "Forecast Category: Expected -> Not Expected; Not Expected Reason: (blank) -> Lost", "what they changed, the comment row left out");
+  assert.strictEqual(mv2[0].edit.comment, "Lost to a competitor");
+
+  // thinning: every refresh of today stays, earlier days keep their last refresh, then the newest N
+  const S = (d, n) => Array.from({ length: n }, () => d);
+  const flat = [].concat(S("2026-12-07 08:00:00", 2), S("2026-12-07 17:00:00", 2), S("2026-12-08 08:00:00", 1), S("2026-12-09 08:00:00", 2), S("2026-12-09 12:00:00", 2));
+  const plan = E.FY27_snapshotDeletePlan_(flat, 60, true);
+  assert.deepStrictEqual(plan, [{ from: 0, count: 2 }], "12-07 keeps its last block (17:00), 12-08 is a single block, today keeps both: only the 08:00 block of 12-07 goes");
+  assert.deepStrictEqual(E.FY27_snapshotDeletePlan_(flat, 60, false), [], "no thinning, under the cap");
+  assert.deepStrictEqual(E.FY27_snapshotDeletePlan_(flat, 2, false), [{ from: 0, count: 5 }], "cap of 2 blocks keeps the two newest (the two on 12-09)");
+  assert.deepStrictEqual(E.FY27_snapshotDeletePlan_(flat, 3, true), [{ from: 0, count: 4 }], "thin then cap: 17:00 of 12-07 is the oldest of 4 kept blocks and goes");
+  assert.deepStrictEqual(E.FY27_snapshotDeletePlan_([], 5, true), []);
+}
 console.log("all engine tests passed");
