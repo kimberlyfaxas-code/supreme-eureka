@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -193,6 +193,24 @@ api.FY27_writeManualStatus_(msheet, [{ row: 2, status: "Added" }]);
 assert.strictEqual(msheet.cells["2,14"], "Added");
 // empty-state CSM tab (no lines) still writes cleanly
 api.FY27_writeCsmSheet_(ss, [], [], {});
+
+// a Google Sheets Table (Table1) on the CSM tab makes number formats throw "typed column": the tab is still written and the fix is named
+{
+  const csmSh = sheets[CFG.SHEETS.CSM];
+  const origList = csmSh.getRangeList, origRange = csmSh.getRange;
+  const typed = () => { throw new Error("Exception: You can't set the number format of cells in a typed column."); };
+  csmSh.getRangeList = (l) => { const r = origList(l); return new Proxy(r, { get: (t, k) => (k === "setNumberFormat" ? typed : t[k]) }); };
+  const before = csmSh.writes.length;
+  api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
+  assert.ok(csmSh.writes.length > before, "the CSM tab values are still written when a table blocks the formats");
+  const warn = api.FY27_tableWarning_();
+  assert.ok(/Convert to range/.test(warn) && warn.indexOf(CFG.SHEETS.CSM) >= 0, "the warning names the tab and the fix");
+  assert.strictEqual(api.FY27_tableWarning_(), "", "the warning is cleared once read");
+  csmSh.getRangeList = (l) => { const r = origList(l); return new Proxy(r, { get: (t, k) => (k === "setNumberFormat" ? () => { throw new Error("some other failure"); } : t[k]) }); };
+  assert.throws(() => api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus), /some other failure/, "other errors still stop the build");
+  csmSh.getRangeList = origList; csmSh.getRange = origRange;
+  api.FY27_tableWarning_();
+}
 
 // onEdit: edit a yellow cell on the CSM tab -> row lands on the Overrides tab
 const hdr = api.FY27_csmHeaders_();

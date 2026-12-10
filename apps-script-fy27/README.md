@@ -427,3 +427,6 @@ Not built yet: pushing to Salesloft through its API, and reading Salesloft / Sal
 - **Red triangles on the CSM Forecast tab come from a Google Sheets "Table" (Table1), not from the script.** Someone converted the tab to a table; the table types its columns (text columns such as Account Name, Product Group and Comment were typed as numbers, so every text cell is flagged) and keeps its own fixed dropdown lists (the CSM names as of that day, the old five roster stages), which replace the script's dropdowns. Fix: click the Table1 chip, choose **Convert to range** (not Delete table), then refresh so the script sets its dropdowns again. Do not convert the tab (or any tab the script rebuilds) to a table.
 - If the Roster Outreach tab cannot be built at a refresh, cell A1 of the tab now says why (and the toast stays 15 seconds).
 
+
+### Dec 10: a Google Sheets Table on a tab no longer stops the refresh
+If someone turns a tab into a Table (the "Table1" chip), its columns become typed and Sheets refuses number formats and some dropdowns on them ("You can't set the number format of cells in a typed column"). The refresh now skips only those steps, finishes everything else (snapshot, Roster Outreach, What Changed) and ends with a 60-second message naming the tab. The fix is still to click the Table1 chip > Convert to range (not Delete table).

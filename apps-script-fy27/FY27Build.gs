@@ -242,6 +242,7 @@ function FY27_runOnce_() {
     FY27_writeCsmSheet_(ss, split.csm, ov.rows, result.stats.overrideStatus);
     FY27_writeAdjustmentLines_(ss, split.adj);
     T.mark("CSM tab");
+    const tableWarn = FY27_tableWarning_();
     FY27_writeOverrideStatus_(ovSheet, result.stats.overrideStatus);
     FY27_writeManualStatus_(manualSheet, result.stats.manualResults);
     FY27_writeMergeStatus_(mergeSheet, result.stats.mergeResults);
@@ -269,6 +270,7 @@ function FY27_runOnce_() {
       result.lines.length + " forecast rows (" + result.detail.length + " detail), " + result.review.length + " flags, total $" +
       Math.round(result.stats.total).toLocaleString() + ". See '" + cfg.SHEETS.REVIEW + "'. Slowest: " + T.top(7) + ".",
       "FY27 Forecast", 25);
+    if (tableWarn) ss.toast(tableWarn, "FY27 Forecast - action needed", 60);
   } finally {
     FY27_TIMER_ = null;
     lock.releaseLock();
@@ -356,6 +358,25 @@ function FY27_a1_(row, col) {
  * Apply number formats with one call per distinct format instead of one call per cell. fmt = [[row, col, format], ...];
  * neighbouring rows of the same column and format are merged into one block, so a long column is a single A1 range.
  */
+/** A Google Sheets "Table" (the Table1 chip) makes its columns typed, and a typed column refuses number formats and some dropdowns. Skip that step instead of stopping the refresh, and remember it so the run can say how to fix it. */
+var FY27_TABLE_BLOCKED_ = null;
+function FY27_tableSafe_(sh, fn) {
+  try { fn(); return true; } catch (e) {
+    if (/typed column|table/i.test(String(e && e.message))) {
+      FY27_TABLE_BLOCKED_ = FY27_TABLE_BLOCKED_ || {};
+      FY27_TABLE_BLOCKED_[sh.getName()] = true;
+      return false;
+    }
+    throw e;
+  }
+}
+function FY27_tableWarning_() {
+  const names = FY27_TABLE_BLOCKED_ ? Object.keys(FY27_TABLE_BLOCKED_) : [];
+  FY27_TABLE_BLOCKED_ = null;
+  if (!names.length) return "";
+  return "The tab " + names.join(", ") + " has a Google Sheets Table on it (the Table1 chip). Tables block number formats and dropdowns, so some formatting was skipped. Fix: click the Table1 chip > Convert to range (not Delete table), then refresh.";
+}
+
 function FY27_applyFormats_(sh, fmt) {
   const by = {};
   fmt.forEach(function (f) { (by[f[2]] = by[f[2]] || []).push([f[1], f[0]]); });      // format -> [col, row]
@@ -367,7 +388,7 @@ function FY27_applyFormats_(sh, fmt) {
       if (lastB && lastB.col === c[0] && c[1] <= lastB.end + 1) lastB.end = Math.max(lastB.end, c[1]);
       else blocks.push({ col: c[0], start: c[1], end: c[1] });
     });
-    sh.getRangeList(blocks.map(function (b) { return FY27_a1_(b.start, b.col) + (b.end > b.start ? ":" + FY27_a1_(b.end, b.col) : ""); })).setNumberFormat(format);
+    FY27_tableSafe_(sh, function () { sh.getRangeList(blocks.map(function (b) { return FY27_a1_(b.start, b.col) + (b.end > b.start ? ":" + FY27_a1_(b.end, b.col) : ""); })).setNumberFormat(format); });
   });
 }
 
@@ -386,7 +407,7 @@ function FY27_setWidths_(sh, widths) {
 function FY27_formatColumns_(sh, firstRow, nRows, colFmts) {
   const by = {};
   colFmts.forEach(function (cf) { (by[cf[1]] = by[cf[1]] || []).push(FY27_a1_(firstRow, cf[0]) + ":" + FY27_a1_(firstRow + nRows - 1, cf[0])); });
-  Object.keys(by).forEach(function (f) { sh.getRangeList(by[f]).setNumberFormat(f); });
+  Object.keys(by).forEach(function (f) { FY27_tableSafe_(sh, function () { sh.getRangeList(by[f]).setNumberFormat(f); }); });
 }
 
 /** Header cell (darker yellow) and body cells (light yellow) of the columns people type in, two calls in all. */
@@ -2208,12 +2229,12 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   FY27_setWidths_(sh, headers.map(function (h) { return widths[h] || 90; }));
   // dropdowns on the editable text columns
   const dd = function (h, list) {
-    sh.getRange(2, colOf(h), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build());
+    FY27_tableSafe_(sh, function () { sh.getRange(2, colOf(h), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build()); });
   };
   dd("Forecast Category", cfg.CATEGORIES); dd("Not Expected Reason", cfg.NOT_EXPECTED_REASONS); dd("Roster Stage", cfg.ROSTER_STAGES);
   // CSM: a dropdown of the CSMs on the tab, but any name can be typed (a name not on the list is accepted with a warning)
   const csmNames = Object.keys(lines.reduce(function (m, x) { if (x.csm) m[x.csm] = true; return m; }, {})).sort();
-  if (csmNames.length) sh.getRange(2, colOf("CSM"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(csmNames, true).setAllowInvalid(true).build());
+  if (csmNames.length) FY27_tableSafe_(sh, function () { sh.getRange(2, colOf("CSM"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(csmNames, true).setAllowInvalid(true).build()); });
   // formatting rules: a cell the CSM changed turns orange; the category is shown by font colour (never fill - fill means "editable")
   const rules = [];
   FY27_CSM_EDITS.forEach(function (x) {
