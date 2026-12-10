@@ -2195,4 +2195,15 @@ function test82() {
   const again = E.FY27_rosterSentPlan_(two, OH, plan.overrides, { who: "pat@x.edu", when: "2026-12-10 09:30:00", whenDate: "d", stage: "In progress" });
   assert.ok(!/Salesloft on 2026-12-10 \| Roster request/.test(again.overrides.filter((r) => r[0] === "a")[0][9]), "the note is not repeated");
 }
+
+// one Roster Stage per merged line (the dropdown takes one value)
+{
+  const part = (stage, type) => ({ stage: stage, bookingType: type, flags: [], productName: "P", forecastAmount: 100, weightedAmount: 100, weight: 1 });
+  const merge = (stages) => E.FY27_mergeLines_(stages.map((s) => part(s, s === "Not needed" ? "Rebooking" : "Roster Chasing")), (f) => Object.assign({}, f)).stage;
+  assert.strictEqual(merge(["Not needed", "Not started"]), "Not started", "a rebooking next to a cohort to chase reads Not started, not 'Not needed; Not started'");
+  assert.strictEqual(merge(["Submitted", "In progress"]), "In progress");
+  assert.strictEqual(merge(["Not needed", "Submitted"]), "Submitted");
+  assert.strictEqual(merge(["Not needed", "Not needed"]), "Not needed");
+  assert.strictEqual(merge(["Outreach sent", "Not started"]), "Not started");
+}
 console.log("all engine tests passed");

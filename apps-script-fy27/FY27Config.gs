@@ -171,7 +171,7 @@ const FY27_CFG = {
   ROSTER_OUTREACH_WINDOW_MONTHS: 3,     // list cohorts starting this month through this many months ahead (a start month that has passed is listed too, flagged)
   ROSTER_OUTREACH_MIN_DAYS: 14,         // do not list a client for a new request until this many days after the last one
   ROSTER_OUTREACH_HIGH_VALUE: 100000,   // forecast $ at stake at or above this is flagged "consider sending it yourself" (flag only; the CSM decides). 0 = off
-  ROSTER_OUTREACH_STAGE: "In progress", // the Roster Stage set on a client's lines when its request is marked as sent
+  ROSTER_OUTREACH_STAGE: "Outreach sent", // the Roster Stage set on a client's lines when its request is marked as sent ("In progress" then means the client is working on its roster)
   WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
   WHAT_CHANGED_DEFAULT: "Start of this week (Mon)",   // what the What Changed tab compares with until someone picks another option (B3 on that tab)
   WHAT_CHANGED_EDITS: 100,        // rows on the "edits made by people" list of the What Changed tab
@@ -277,7 +277,7 @@ const FY27_CFG = {
   CATEGORIES: ["Captured", "Expected", "At Risk", "Pending Contract", "Not Expected"],
   NOT_EXPECTED_REASONS: ["Lost", "No Revenue This Term", "Non-Recurring", "Adjustment", "Data Error", "Booked in 2026"],
   EARLY_BOOKED_REASON: "Booked in 2026",
-  ROSTER_STAGES: ["Not started", "In progress", "Received - held", "Submitted", "Not needed"],
+  ROSTER_STAGES: ["Not started", "Outreach sent", "In progress", "Received - held", "Submitted", "Not needed"],
 
   // Additional predicted cohorts. If OTC expects more cohorts in a term than the same account + product actually booked last year
   // (e.g. 4 last year, 5 predicted), the extra cohort(s) add value on top of the Tableau baseline: each is valued at last year's average

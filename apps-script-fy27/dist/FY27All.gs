@@ -176,7 +176,7 @@ const FY27_CFG = {
   ROSTER_OUTREACH_WINDOW_MONTHS: 3,     // list cohorts starting this month through this many months ahead (a start month that has passed is listed too, flagged)
   ROSTER_OUTREACH_MIN_DAYS: 14,         // do not list a client for a new request until this many days after the last one
   ROSTER_OUTREACH_HIGH_VALUE: 100000,   // forecast $ at stake at or above this is flagged "consider sending it yourself" (flag only; the CSM decides). 0 = off
-  ROSTER_OUTREACH_STAGE: "In progress", // the Roster Stage set on a client's lines when its request is marked as sent
+  ROSTER_OUTREACH_STAGE: "Outreach sent", // the Roster Stage set on a client's lines when its request is marked as sent ("In progress" then means the client is working on its roster)
   WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
   WHAT_CHANGED_DEFAULT: "Start of this week (Mon)",   // what the What Changed tab compares with until someone picks another option (B3 on that tab)
   WHAT_CHANGED_EDITS: 100,        // rows on the "edits made by people" list of the What Changed tab
@@ -282,7 +282,7 @@ const FY27_CFG = {
   CATEGORIES: ["Captured", "Expected", "At Risk", "Pending Contract", "Not Expected"],
   NOT_EXPECTED_REASONS: ["Lost", "No Revenue This Term", "Non-Recurring", "Adjustment", "Data Error", "Booked in 2026"],
   EARLY_BOOKED_REASON: "Booked in 2026",
-  ROSTER_STAGES: ["Not started", "In progress", "Received - held", "Submitted", "Not needed"],
+  ROSTER_STAGES: ["Not started", "Outreach sent", "In progress", "Received - held", "Submitted", "Not needed"],
 
   // Additional predicted cohorts. If OTC expects more cohorts in a term than the same account + product actually booked last year
   // (e.g. 4 last year, 5 predicted), the extra cohort(s) add value on top of the Tableau baseline: each is valued at last year's average
@@ -2639,7 +2639,11 @@ function FY27_mergeLines_(parts, makeLine) {
   L.priorBookingType = join("priorBookingType");
   L.nextBookingType = join("nextBookingType");
   L.baselineAmount = sum("baselineAmount");
-  L.reason = join("reason"); L.stage = join("stage"); L.timing = join("timing");
+  L.reason = join("reason"); L.timing = join("timing");
+  // one Roster Stage per line (the dropdown only takes one): the earliest one still to do, so a line made of a rebooking (Not needed) and a cohort to chase reads Not started
+  const stages = parts.map(function (p) { return FY27_str_(p.stage); }).filter(function (v) { return v !== ""; });
+  const order = ["Not started", "Outreach sent", "In progress", "Received - held", "Submitted", "Not needed"];
+  L.stage = order.filter(function (v) { return stages.indexOf(v) >= 0; })[0] || FY27_uniqJoin_(stages);
   L.otcEstimate = parts.some(function (p) { return p.otcEstimate !== ""; }) ? sum("otcEstimate") : "";
   L.segment = FY27_uniqJoin_(parts.map(function (p) { return p.segment; }));
   const wsum = parts.reduce(function (t, p) { return t + (Number(p.weightedAmount) || 0); }, 0);
@@ -3399,7 +3403,7 @@ function FY27_readmeLines_(cfg) {
     ["Gray = a teach-out: the client is still with us but moving away, so only cohorts that already exist in OTC (rebookings) count; no new cohorts are expected. Black = the client is gone: every line that has not booked yet is Not Expected ($0, reason Lost). Orders already booked stay. If you know a Black or Gray account is really buying, type the amount in Forecast $ and it counts as Expected."],
     [""],
     ["ROSTER STAGE (where you are with the roster)"],
-    ["Not started, In progress, Received - held, Submitted, Not needed (rebookings and SSO need no new roster)."],
+    ["Not started, Outreach sent (we emailed the roster request), In progress (the client is working on it), Received - held, Submitted, Not needed (rebookings and SSO need no new roster)."],
     [""],
     ["TIMING vs BASELINE"],
     ["Early / On time / Late is worked out for you from the forecast month. To move a month, type the new month over Forecast Month."],
@@ -3455,7 +3459,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }
 
@@ -3717,7 +3721,10 @@ function FY27_runOnce_() {
     try { FY27_appendRunLog_(ss, result, T.summary()); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
     try { FY27_appendSnapshot_(ss, result); } catch (snapErr) { ss.toast("Forecast snapshot skipped: " + snapErr.message, "FY27 Forecast", 8); }
     T.mark("snapshot");
-    try { FY27_writeRosterOutreach_(ss, result); } catch (roErr) { ss.toast("Roster Outreach skipped: " + roErr.message, "FY27 Forecast", 8); }
+    try { FY27_writeRosterOutreach_(ss, result); } catch (roErr) {
+      ss.toast("Roster Outreach skipped: " + roErr.message, "FY27 Forecast", 15);
+      try { (ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH) || ss.insertSheet(cfg.SHEETS.ROSTER_OUTREACH)).getRange(1, 1).setValue("The Roster Outreach tab could not be built at the last refresh: " + roErr.message); } catch (x) { /* nothing more to do */ }
+    }
     T.mark("roster outreach");
     try { FY27_writeWhatChanged_(ss); } catch (wcErr) { ss.toast("What Changed skipped: " + wcErr.message, "FY27 Forecast", 8); }     // after the snapshot: now = the block just written
     T.mark("what changed");

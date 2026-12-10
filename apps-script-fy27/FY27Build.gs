@@ -255,7 +255,10 @@ function FY27_runOnce_() {
     try { FY27_appendRunLog_(ss, result, T.summary()); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
     try { FY27_appendSnapshot_(ss, result); } catch (snapErr) { ss.toast("Forecast snapshot skipped: " + snapErr.message, "FY27 Forecast", 8); }
     T.mark("snapshot");
-    try { FY27_writeRosterOutreach_(ss, result); } catch (roErr) { ss.toast("Roster Outreach skipped: " + roErr.message, "FY27 Forecast", 8); }
+    try { FY27_writeRosterOutreach_(ss, result); } catch (roErr) {
+      ss.toast("Roster Outreach skipped: " + roErr.message, "FY27 Forecast", 15);
+      try { (ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH) || ss.insertSheet(cfg.SHEETS.ROSTER_OUTREACH)).getRange(1, 1).setValue("The Roster Outreach tab could not be built at the last refresh: " + roErr.message); } catch (x) { /* nothing more to do */ }
+    }
     T.mark("roster outreach");
     try { FY27_writeWhatChanged_(ss); } catch (wcErr) { ss.toast("What Changed skipped: " + wcErr.message, "FY27 Forecast", 8); }     // after the snapshot: now = the block just written
     T.mark("what changed");

@@ -90,7 +90,7 @@ sources shows both, e.g. `Tableau; OTC`.
 Three short dropdowns replace the 2026 Outreach Status x Forecast Category grid:
 - **Forecast Category** (5): Captured, Expected, At Risk, Pending Contract, Not Expected.
 - **Not Expected Reason** (5, only for Not Expected): Lost, No Revenue This Term, Non-Recurring, Adjustment, Data Error.
-- **Roster Stage** (5): Not started, In progress, Received - held, Submitted, Not needed.
+- **Roster Stage** (6): Not started, Outreach sent, In progress, Received - held, Submitted, Not needed. "Outreach sent" is set by the Roster outreach mark-as-sent step; "In progress" means the client is working on the roster.
 Early / On time / Late is calculated (`Timing vs Baseline`), not picked. The engine pre-fills all of it; CSMs only change what is wrong,
 in the yellow cells of the **CSM Forecast** tab (dropdowns). The weighted forecast follows the category.
 
@@ -416,7 +416,14 @@ The grey hover hints on column headers are easy to forget and Apps Script cannot
 
 **Contacts.** The forecast file has no contact data. Paste a Salesforce report on **Outreach Contacts** (Full ID, Account Name, First Name, Last Name, Email, Title); the first row per account is used.
 
-**Menu: FY27 Forecast > Roster outreach: make the Salesloft file** writes the **Salesloft Export** tab (one row per Ready client: email, first_name, last_name, title, account_name, csm, first_cohort_start, student_count, cohort_list; plus Full ID, Line Keys and Marked sent, which stay unmapped on import). File > Download > CSV, import into Salesloft, add to the roster-request cadence. **Mark the Salesloft file as sent** (after the import) asks for confirmation, then sets Roster Stage (`ROSTER_OUTREACH_STAGE`, "In progress") on each client's lines through the Overrides store (the CSM's own comment is kept and a note added; a line already at Received - held or Submitted is not moved back), appends the batch to the **Outreach Log**, writes the Change Log (who, from, to), and shows "Sent <date> - waiting" on the tab. The CSM tab and totals show the stage after the next refresh.
+**Menu: FY27 Forecast > Roster outreach: make the Salesloft file** writes the **Salesloft Export** tab (one row per Ready client: email, first_name, last_name, title, account_name, csm, first_cohort_start, student_count, cohort_list; plus Full ID, Line Keys and Marked sent, which stay unmapped on import). File > Download > CSV, import into Salesloft, add to the roster-request cadence. **Mark the Salesloft file as sent** (after the import) asks for confirmation, then sets Roster Stage (`ROSTER_OUTREACH_STAGE`, now "Outreach sent": added Dec 10 so a first email does not read as the client working on the roster; "In progress" stays for that) on each client's lines through the Overrides store (the CSM's own comment is kept and a note added; a line already at Received - held or Submitted is not moved back), appends the batch to the **Outreach Log**, writes the Change Log (who, from, to), and shows "Sent <date> - waiting" on the tab. The CSM tab and totals show the stage after the next refresh.
 
 Not built yet: pushing to Salesloft through its API, and reading Salesloft / Salesforce activity back to confirm what was sent (phase 2 and 3, once the Salesloft admin has agreed access). OTC carries a start month, not a day, so there is no roster due date. Roster-chasing lines with no cohort in OTC yet (baseline only) are not listed: there is no roster to ask for.
+
+## Dec 10: Roster Stage "Outreach sent", one stage per line, and the red triangles
+
+- New stage **Outreach sent** (between Not started and In progress). Mark-as-sent now sets it (`ROSTER_OUTREACH_STAGE`), so a first email does not read as the client working on the roster.
+- A forecast line made of several cohorts used to show a joined stage such as "Not needed; Not started", which is not on the dropdown and showed a red triangle. A line now carries one stage, the earliest still to do (Not started, Outreach sent, In progress, Received - held, Submitted, Not needed).
+- **Red triangles on the CSM Forecast tab come from a Google Sheets "Table" (Table1), not from the script.** Someone converted the tab to a table; the table types its columns (text columns such as Account Name, Product Group and Comment were typed as numbers, so every text cell is flagged) and keeps its own fixed dropdown lists (the CSM names as of that day, the old five roster stages), which replace the script's dropdowns. Fix: click the Table1 chip, choose **Convert to range** (not Delete table), then refresh so the script sets its dropdowns again. Do not convert the tab (or any tab the script rebuilds) to a table.
+- If the Roster Outreach tab cannot be built at a refresh, cell A1 of the tab now says why (and the toast stays 15 seconds).
 
