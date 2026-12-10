@@ -24,6 +24,7 @@ const FY27_CFG = {
     OUTREACH_HOLDS: "Outreach Holds",       // the store behind the Hold box: one row per client a CSM keeps out of the auto-send
     OUTREACH_CONTACTS: "Outreach Contacts", // paste: the roster contact per account (Full ID, name, email) from a Salesforce report
     OUTREACH_LOG: "Outreach Log",           // append-only: each batch marked as sent
+    ROSTER_EMAIL_TEMPLATES: "Roster Email Templates", // the wording, From address and roster link for the Nursing and Med inboxes
     SALESLOFT_EXPORT: "Salesloft Export",   // the file to import into Salesloft (one line per Ready client)
     CHANGE_LOG: "Change Log",          // append-only: who changed what on a CSM / review tab, when, from and to, with their comment
     SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
@@ -176,6 +177,8 @@ const FY27_CFG = {
   ROSTER_OUTREACH_WINDOW_MONTHS: 3,     // list cohorts starting this month through this many months ahead (a start month that has passed is listed too, flagged)
   ROSTER_OUTREACH_MIN_DAYS: 14,         // do not list a client for a new request until this many days after the last one
   ROSTER_OUTREACH_HIGH_VALUE: 100000,   // forecast $ at stake at or above this is flagged "consider sending it yourself" (flag only; the CSM decides). 0 = off
+  ROSTER_MAILBOXES: { "Nursing": ["NURSING COURSE", "IHUMAN"], "Med": ["MED COURSE", "ALLIED HEALTH COURSE"] }, // which shared inbox sends for a client: the one with most of its forecast $ in these product groups
+  ROSTER_EMAIL_DAILY_CAP: 150,          // most roster emails the menu sends in one day (all inboxes together)
   ROSTER_OUTREACH_STAGE: "Outreach sent", // the Roster Stage set on a client's lines when its request is marked as sent ("In progress" then means the client is working on its roster)
   WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
   WHAT_CHANGED_DEFAULT: "Start of this week (Mon)",   // what the What Changed tab compares with until someone picks another option (B3 on that tab)
@@ -3268,12 +3271,20 @@ const FY27_OUTREACH_LOG_HEADER = ["When", "Who", "Full ID", "Account", "Contact 
 const FY27_CONTACTS_HEADER = ["Full ID", "Account Name", "First Name", "Last Name", "Email", "Title"];
 // the Roster Outreach tab: Hold and Hold reason are the CSM's; the last five columns are hidden and feed the Salesloft file
 const FY27_OUTREACH_HEADERS = ["Status", "CSM", "Account", "Hold", "Hold reason", "First start", "Cohorts needing a roster", "Students expected", "Forecast $ at stake", "Rating", "Contact", "Contact email",
-  "Last emailed", "Check before sending", "First Name", "Last Name", "Title", "Full ID", "Line Keys"];
+  "Last emailed", "Check before sending", "First Name", "Last Name", "Title", "Full ID", "Line Keys", "Mailbox"];
 
 /** Whole days from stamp a to stamp b (both start "yyyy-mm-dd"). */
 function FY27_daysBetween_(a, b) {
   const p = function (s) { const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
   return Math.round((p(b) - p(a)) / 86400000);
+}
+
+/** The shared inbox ("Nursing" / "Med") that sends for a product group, from a map {name: [product groups]}; "" when no map or no match. */
+function FY27_mailboxOf_(group, map) {
+  const g = FY27_str_(group).toUpperCase(), m = map || {};
+  const names = Object.keys(m);
+  for (let i = 0; i < names.length; i++) if ((m[names[i]] || []).some(function (x) { return FY27_str_(x).toUpperCase() === g; })) return names[i];
+  return "";
 }
 
 /**
@@ -3296,13 +3307,15 @@ function FY27_rosterOutreach_(lines, o) {
     if (!m || FY27_monthDiff_(m, o.today) > win) return;
     const id = FY27_id15_(L.fullId) || "name:" + FY27_str_(L.accountName);
     let c = by[id];
-    if (!c) { c = by[id] = { fullId: FY27_id15_(L.fullId), account: FY27_str_(L.accountName), parent: FY27_str_(L.parentAccount), csms: [], rating: FY27_str_(L.rating), firstMonth: m, cohorts: [], students: 0, value: 0, weighted: 0, keys: [], pending: false, mix: false, categories: {} }; order.push(id); }
+    if (!c) { c = by[id] = { fullId: FY27_id15_(L.fullId), account: FY27_str_(L.accountName), parent: FY27_str_(L.parentAccount), csms: [], rating: FY27_str_(L.rating), firstMonth: m, cohorts: [], students: 0, value: 0, weighted: 0, keys: [], pending: false, mix: false, categories: {}, boxes: {} }; order.push(id); }
     if (L.csm && c.csms.indexOf(L.csm) < 0) c.csms.push(L.csm);
     if (m < c.firstMonth) c.firstMonth = m;
     const n = FY27_num_(L.estStudents);
     c.students += n; c.value += FY27_num_(L.forecastAmount); c.weighted += FY27_num_(L.weightedAmount);
     c.cohorts.push((FY27_str_(L.productName) ? L.productName + ": " : "") + FY27_str_(L.cohortNames) + " (" + (n > 0 ? n + " students, " : "") + "starts " + m + ")");
     if (L.key) c.keys.push(L.key);
+    const box = FY27_mailboxOf_(L.productGroup, o.mailboxes);
+    if (box) c.boxes[box] = (c.boxes[box] || 0) + Math.max(FY27_num_(L.forecastAmount), 1);
     if (L.expectation === "Pending Contract") c.pending = true;
     if (L.bookingType === "Mix") c.mix = true;
   });
@@ -3317,10 +3330,12 @@ function FY27_rosterOutreach_(lines, o) {
     if (FY27_monthDiff_(c.firstMonth, o.today) < 0) flags.push("Start month has passed");
     if (c.mix) flags.push("Some cohorts here are rebookings that need no roster");
     if (c.csms.length > 1) flags.push("More than one CSM on this client");
+    const boxNames = Object.keys(c.boxes).sort(function (a, b) { return c.boxes[b] - c.boxes[a]; });
+    if (boxNames.length > 1) flags.push("Has " + boxNames.join(" and ") + " lines: one email from the " + boxNames[0] + " inbox");
     const status = hasHold ? "Held by CSM" : c.pending ? "Renewal first" : waiting ? "Sent " + String(last).slice(0, 10) + " - waiting" : !(ct && FY27_str_(ct.email)) ? "No contact" : "Ready";
     return { fullId: c.fullId, account: c.account, parent: c.parent, csm: c.csms.join(" / "), rating: c.rating, firstMonth: c.firstMonth, cohorts: c.cohorts.join("; "), students: c.students, value: c.value,
       weighted: c.weighted, keys: c.keys, status: status, hold: hasHold ? h.hold : "", holdReason: h ? FY27_str_(h.reason) : "", lastSent: String(last).slice(0, 10),
-      contact: ct ? (FY27_str_(ct.first) + " " + FY27_str_(ct.last)).trim() : "", email: ct ? FY27_str_(ct.email) : "", first: ct ? FY27_str_(ct.first) : "", last: ct ? FY27_str_(ct.last) : "", title: ct ? FY27_str_(ct.title) : "", flags: flags };
+      mailbox: boxNames[0] || "", contact: ct ? (FY27_str_(ct.first) + " " + FY27_str_(ct.last)).trim() : "", email: ct ? FY27_str_(ct.email) : "", first: ct ? FY27_str_(ct.first) : "", last: ct ? FY27_str_(ct.last) : "", title: ct ? FY27_str_(ct.title) : "", flags: flags };
   });
   rows.sort(function (a, b) {
     const ra = rank[a.status] === undefined ? 4 : rank[a.status], rb = rank[b.status] === undefined ? 4 : rank[b.status];
@@ -3331,14 +3346,14 @@ function FY27_rosterOutreach_(lines, o) {
 
 /** One row of the Roster Outreach tab, in FY27_OUTREACH_HEADERS order. */
 function FY27_outreachTabRow_(r) {
-  return [r.status, r.csm, r.account, r.hold, r.holdReason, r.firstMonth, r.cohorts, r.students || "", r.value, r.rating, r.contact, r.email, r.lastSent, r.flags.join(" | "), r.first, r.last, r.title, r.fullId, r.keys.join(";")];
+  return [r.status, r.csm, r.account, r.hold, r.holdReason, r.firstMonth, r.cohorts, r.students || "", r.value, r.rating, r.contact, r.email, r.lastSent, r.flags.join(" | "), r.first, r.last, r.title, r.fullId, r.keys.join(";"), r.mailbox || ""];
 }
 
 /** The Salesloft file: one line per Ready client, from the Roster Outreach tab rows (objects by FY27_OUTREACH_HEADERS). The last three columns are for the Mark-as-sent step; leave them unmapped on import. */
-const FY27_SALESLOFT_HEADER = ["email", "first_name", "last_name", "title", "account_name", "csm", "first_cohort_start", "student_count", "cohort_list", "Full ID", "Line Keys", "Marked sent"];
+const FY27_SALESLOFT_HEADER = ["email", "first_name", "last_name", "title", "account_name", "csm", "first_cohort_start", "student_count", "cohort_list", "Full ID", "Line Keys", "Marked sent", "mailbox"];
 function FY27_salesloftRows_(tabRows) {
   return (tabRows || []).filter(function (r) { return FY27_str_(r["Status"]) === "Ready" && FY27_str_(r["Contact email"]) !== "" && FY27_str_(r["Hold"]) === ""; }).map(function (r) {
-    return [r["Contact email"], r["First Name"], r["Last Name"], r["Title"], r["Account"], r["CSM"], r["First start"], r["Students expected"], r["Cohorts needing a roster"], r["Full ID"], r["Line Keys"], ""];
+    return [r["Contact email"], r["First Name"], r["Last Name"], r["Title"], r["Account"], r["CSM"], r["First start"], r["Students expected"], r["Cohorts needing a roster"], r["Full ID"], r["Line Keys"], "", r["Mailbox"] || ""];
   });
 }
 
@@ -3351,7 +3366,7 @@ function FY27_rosterSentPlan_(file, header, store, o) {
   let values = store.map(function (r) { return r.slice(); });
   const logRows = [], changeRows = [];
   let clients = 0, lines = 0, skipped = 0;
-  const noteText = "Roster request emailed via Salesloft on " + String(o.when).slice(0, 10);
+  const noteText = "Roster request emailed via " + (o.via || "Salesloft") + " on " + String(o.when).slice(0, 10);
   (file || []).forEach(function (r) {
     if (FY27_str_(r[11]) !== "") { skipped++; return; }
     const keys = FY27_str_(r[10]).split(";").filter(function (k) { return k; });
@@ -3372,6 +3387,84 @@ function FY27_rosterSentPlan_(file, header, store, o) {
     logRows.push([o.when, o.who || "(unknown)", r[9], r[4], r[0], r[8], keys.join(";"), o.batch || ""]);
   });
   return { overrides: values, outreachLog: logRows, changeLog: changeRows, clients: clients, lines: lines, skipped: skipped };
+}
+
+
+/* ---------------- roster email: the wording, merged per client, ready to send from a shared Gmail inbox ---------------- */
+
+const FY27_ROSTER_TEMPLATE_HEADER = ["Mailbox", "From address", "Subject", "Body", "Roster template link", "BCC (optional)"];
+const FY27_ROSTER_TEMPLATE_BODY = [
+  "Hello {first_name},", "",
+  "We are getting ready for the upcoming cohort(s) at {account}:", "{cohort_list}", "",
+  "To have your students set up and ready, please reply with the student roster for each cohort. The first cohort starts {first_start}, so the sooner the better.",
+  "Roster template: {roster_link}", "",
+  "If a roster is already on its way, or you have questions, just reply to this email.", "",
+  "Thank you,", "{mailbox} Customer Success Team"].join("\n");
+/** The starter rows of the Roster Email Templates tab: the person fills in the From address (and edits the wording). */
+function FY27_rosterTemplateDefaults_() {
+  return ["Nursing", "Med"].map(function (m) { return [m, "", "Roster needed for your upcoming " + m + " cohort(s) at {account}", FY27_ROSTER_TEMPLATE_BODY, "", ""]; });
+}
+
+/** Fill {placeholders}. A line that holds only an empty optional value ({roster_link}) is dropped. Returns { text, missing: [placeholders with no value] }. */
+function FY27_mergeText_(tpl, vars) {
+  const missing = [], optional = { roster_link: true };
+  const lines = String(tpl === undefined || tpl === null ? "" : tpl).split("\n").filter(function (ln) {
+    const names = (ln.match(/\{(\w+)\}/g) || []).map(function (x) { return x.slice(1, -1); });
+    return !names.some(function (n) { return optional[n] && FY27_str_(vars[n]) === ""; });
+  }).map(function (ln) {
+    return ln.replace(/\{(\w+)\}/g, function (all, n) {
+      if (!Object.prototype.hasOwnProperty.call(vars, n)) { if (missing.indexOf(all) < 0) missing.push(all); return all; }
+      return FY27_str_(vars[n]);
+    });
+  });
+  return { text: lines.join("\n").replace(/\n{3,}/g, "\n\n"), missing: missing };
+}
+
+function FY27_htmlEscape_(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+/** Plain wording to a small HTML body: escaped, line breaks kept, web links clickable. */
+function FY27_emailHtml_(text) {
+  return '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.4">' +
+    FY27_htmlEscape_(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>") + "</div>";
+}
+
+/**
+ * One email per unsent row of the Salesloft file (rows as FY27_SALESLOFT_HEADER), merged with its mailbox's template row (as FY27_ROSTER_TEMPLATE_HEADER).
+ * Returns { emails: [{ fileIndex, to, from, bcc, subject, text, html, mailbox }], problems: [{ fileIndex, account, problem }] }. A row with a problem is not in emails.
+ */
+function FY27_rosterEmails_(file, templates) {
+  const tpl = {};
+  (templates || []).forEach(function (t) { if (FY27_str_(t[0]) !== "") tpl[FY27_str_(t[0])] = t; });
+  const emails = [], problems = [];
+  (file || []).forEach(function (r, i) {
+    if (FY27_str_(r[11]) !== "") return;                              // already marked
+    const bad = function (p) { problems.push({ fileIndex: i, account: FY27_str_(r[4]), problem: p }); };
+    const box = FY27_str_(r[12]), t = tpl[box];
+    const to = FY27_str_(r[0]);
+    if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)) return bad("The contact email '" + to + "' is not a single valid address");
+    if (!t) return bad("No template row for the mailbox '" + box + "'");
+    const from = FY27_str_(t[1]);
+    if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(from)) return bad("The " + box + " row of the template tab has no valid From address");
+    const first = FY27_str_(r[1]);
+    const vars = { first_name: first || "there", account: FY27_str_(r[4]), csm: FY27_str_(r[5]), first_start: FY27_str_(r[6]), student_count: FY27_str_(r[7]), cohort_list: FY27_str_(r[8]).split("; ").join("\n"),
+      mailbox: box, roster_link: FY27_str_(t[4]) };
+    const sub = FY27_mergeText_(t[2], vars), body = FY27_mergeText_(t[3], vars);
+    const miss = sub.missing.concat(body.missing);
+    if (miss.length) return bad("The template uses " + miss.join(", ") + ", which is not a known field (known: first_name, account, csm, first_start, student_count, cohort_list, mailbox, roster_link)");
+    if (FY27_str_(sub.text) === "" || FY27_str_(body.text) === "") return bad("The " + box + " template has an empty subject or body");
+    emails.push({ fileIndex: i, to: to, from: from, bcc: FY27_str_(t[5]), subject: sub.text.replace(/\s*\n\s*/g, " "), text: body.text, html: FY27_emailHtml_(body.text), mailbox: box });
+  });
+  return { emails: emails, problems: problems };
+}
+
+/** The raw RFC 2822 message Gmail's API takes. enc.b64(str) = base64 of the UTF-8 bytes of str. Headers are encoded, so accented names and subjects survive. */
+function FY27_mimeMessage_(m, enc) {
+  const hdr = function (s) { return /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + enc.b64(s) + "?="; };
+  const wrap = function (b) { return b.replace(/(.{76})/g, "$1\r\n"); };
+  const lines = ["From: " + m.from, "To: " + m.to];
+  if (FY27_str_(m.bcc) !== "") lines.push("Bcc: " + m.bcc);
+  if (FY27_str_(m.replyTo) !== "") lines.push("Reply-To: " + m.replyTo);
+  lines.push("Subject: " + hdr(m.subject), "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", wrap(enc.b64(m.html)));
+  return lines.join("\r\n");
 }
 
 /** The "Read Me" tab text for CSMs. */
@@ -3459,7 +3552,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }
 
@@ -3486,6 +3579,9 @@ function onOpen() {
     .addItem("Show the Read Me", "FY27_showReadMe")
     .addItem("Help for this tab (the column hints, in large print)", "FY27_showTabHelp")
     .addSeparator()
+    .addItem("Roster email: send a test to myself (checks the shared inboxes)", "FY27_rosterEmailTest")
+    .addItem("Roster email: send to the ready clients from the shared inboxes", "FY27_rosterEmailSend")
+    .addItem("Roster email: open the wording (Nursing and Med templates)", "FY27_rosterEmailOpenTemplates")
     .addItem("Roster outreach: make the Salesloft file (ready clients only)", "FY27_rosterExport")
     .addItem("Roster outreach: mark the Salesloft file as sent (sets Roster Stage)", "FY27_rosterMarkSent")
     .addSeparator()
@@ -4452,7 +4548,7 @@ function FY27_writeRosterOutreach_(ss, result) {
   const sent = {}; FY27_readStoreValues_(logSh, FY27_OUTREACH_LOG_HEADER.length).forEach(function (r) { const id = FY27_id15_(r[2]), w = FY27_str_(r[0]); if (w > (sent[id] || "")) sent[id] = w; });
   const nowStamp = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss");
   const rows = FY27_rosterOutreach_(result.lines || [], { today: nowStamp.slice(0, 7), nowStamp: nowStamp, windowMonths: cfg.ROSTER_OUTREACH_WINDOW_MONTHS, minDays: cfg.ROSTER_OUTREACH_MIN_DAYS,
-    highValue: cfg.ROSTER_OUTREACH_HIGH_VALUE, holds: holds, sent: sent, contacts: contacts });
+    highValue: cfg.ROSTER_OUTREACH_HIGH_VALUE, holds: holds, sent: sent, contacts: contacts, mailboxes: cfg.ROSTER_MAILBOXES });
   const sh = ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH) || ss.insertSheet(cfg.SHEETS.ROSTER_OUTREACH);
   FY27_clearSheet_(sh, true);
   const grid = [H].concat(rows.map(FY27_outreachTabRow_));
@@ -4471,7 +4567,7 @@ function FY27_writeRosterOutreach_(ss, result) {
   const txt = function (text, color) { return SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith(text).setFontColor(color).setBold(true).setRanges([sh.getRange(2, 1, n, 1)]).build(); };
   rules.push(txt("Ready", "#274E13"), txt("Held", "#990000"), txt("No contact", "#B45F06"), txt("Renewal", "#1155CC"), txt("Sent", "#666666"));
   sh.setConditionalFormatRules(rules);
-  FY27_setWidths_(sh, [130, 130, 240, 190, 260, 80, 420, 90, 110, 70, 160, 240, 100, 320, 90, 90, 90, 130, 130]);
+  FY27_setWidths_(sh, [130, 130, 240, 190, 260, 80, 420, 90, 110, 70, 160, 240, 100, 320, 90, 90, 90, 130, 130, 80]);
   sh.hideColumns(c("First Name"), 5);
   sh.setFrozenRows(1);
   try { sh.getRange(1, 1, grid.length, H.length).createFilter(); } catch (x) { /* a filter already there */ }
@@ -4520,9 +4616,9 @@ function FY27_buildSalesloftFile_(ss) {
   const grid = [FY27_SALESLOFT_HEADER].concat(file.length ? file : []);
   sh.getRange(1, 1, grid.length, FY27_SALESLOFT_HEADER.length).setValues(grid);
   sh.getRange(1, 1, 1, FY27_SALESLOFT_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
-  sh.getRange(1, FY27_SALESLOFT_HEADER.length - 2).setNote("Full ID, Line Keys and Marked sent are for the 'mark as sent' step. Leave them unmapped when you import into Salesloft.");
+  sh.getRange(1, FY27_SALESLOFT_HEADER.length - 3).setNote("Full ID, Line Keys and Marked sent are for the 'mark as sent' step. Leave them unmapped when you import into Salesloft.");
   sh.setFrozenRows(1);
-  FY27_setWidths_(sh, [240, 110, 120, 160, 240, 130, 90, 90, 500, 130, 200, 160]);
+  FY27_setWidths_(sh, [240, 110, 120, 160, 240, 130, 90, 90, 500, 130, 200, 160, 80]);
   const count = function (p) { return objs.filter(function (o) { return FY27_str_(o["Status"]).indexOf(p) === 0; }).length; };
   return { ready: file.length, held: count("Held"), noContact: count("No contact"), renewalFirst: count("Renewal"), waiting: count("Sent") };
 }
@@ -4536,7 +4632,7 @@ function FY27_rosterExport() {
 }
 
 /** Mark the rows of the Salesloft Export tab as sent: Roster Stage on their lines, the Outreach Log, the Change Log, and the Roster Outreach tab's status. Returns the plan's counts. */
-function FY27_rosterMarkSentCore_(ss, batch) {
+function FY27_rosterMarkSentCore_(ss, batch, via) {
   const cfg = FY27_CFG, W = FY27_SALESLOFT_HEADER.length;
   const ex = ss.getSheetByName(cfg.SHEETS.SALESLOFT_EXPORT);
   if (!ex || ex.getLastRow() < 2) throw new Error("There is no Salesloft file. Use 'make the Salesloft file' first.");
@@ -4545,7 +4641,7 @@ function FY27_rosterMarkSentCore_(ss, batch) {
   const lastOv = ov.getLastRow();
   const store = lastOv > 1 ? ov.getRange(2, 1, lastOv - 1, oh.length).getValues() : [];
   const ww = FY27_whoWhen_();
-  const plan = FY27_rosterSentPlan_(file, oh, store, { who: ww.who, when: ww.when, whenDate: new Date(), stage: cfg.ROSTER_OUTREACH_STAGE, batch: batch || ww.when });
+  const plan = FY27_rosterSentPlan_(file, oh, store, { who: ww.who, when: ww.when, whenDate: new Date(), stage: cfg.ROSTER_OUTREACH_STAGE, batch: batch || ww.when, via: via });
   if (lastOv > 1) ov.getRange(2, 1, lastOv - 1, oh.length).clearContent();
   if (plan.overrides.length) ov.getRange(2, 1, plan.overrides.length, oh.length).setValues(plan.overrides);
   if (plan.outreachLog.length) {
@@ -4581,6 +4677,132 @@ function FY27_rosterMarkSent() {
   try {
     const plan = FY27_rosterMarkSentCore_(ss);
     ss.toast(plan.clients + " clients (" + plan.lines + " lines) marked '" + FY27_CFG.ROSTER_OUTREACH_STAGE + "'. The CSM tab and totals show it after the next refresh.", "FY27 Forecast", 15);
+  } finally { lock.releaseLock(); }
+}
+
+
+/* ---------------- roster email: send from the shared Nursing / Med Gmail inboxes ---------------- */
+
+/** The Roster Email Templates tab (made with starter wording the first time). Returns the sheet. */
+function FY27_ensureTemplateSheet_() {
+  const ss = SpreadsheetApp.getActive(), cfg = FY27_CFG, H = FY27_ROSTER_TEMPLATE_HEADER;
+  const isNew = !ss.getSheetByName(cfg.SHEETS.ROSTER_EMAIL_TEMPLATES);
+  const sh = FY27_ensureStoreSheet_(cfg.SHEETS.ROSTER_EMAIL_TEMPLATES, H, [90, 230, 330, 620, 260, 220]);
+  if (isNew || sh.getLastRow() < 2) {
+    const d = FY27_rosterTemplateDefaults_();
+    sh.getRange(2, 1, d.length, H.length).setValues(d);
+  }
+  const n = Math.max(sh.getLastRow() - 1, 2);
+  sh.getRange(2, 2, n, 5).setBackground("#FFF2CC").setWrap(true).setVerticalAlignment("top");
+  sh.getRange(1, 2).setNote("The shared inbox the email is sent from (you need delegated access to it, or have it as a 'Send mail as' address in your Gmail).");
+  sh.getRange(1, 3).setNote("Subject and Body can use: {first_name} {account} {cohort_list} {first_start} {student_count} {csm} {mailbox} {roster_link}. A line holding {roster_link} is left out when the link cell is empty.");
+  sh.getRange(1, 5).setNote("Where the client finds the roster template (a Highspot, Drive or web link).");
+  sh.getRange(1, 6).setNote("Optional. Put your Salesforce 'Email to Salesforce' address here to log each email on the contact in Salesforce (ask your Salesforce admin for the address).");
+  return sh;
+}
+
+function FY27_rosterEmailOpenTemplates() {
+  const ss = SpreadsheetApp.getActive();
+  ss.setActiveSheet(FY27_ensureTemplateSheet_());
+  ss.toast("Edit the yellow cells, fill in the From address of each shared inbox, then use 'send a test to myself'.", "FY27 Forecast", 12);
+}
+
+/** Send one raw message through Gmail's API as the shared inbox. Tries the inbox itself (delegated access), then your own mailbox when the address is one of your 'Send mail as' addresses. Returns the route used. */
+function FY27_gmailSend_(from, mime) {
+  const raw = Utilities.base64EncodeWebSafe(Utilities.newBlob(mime).getBytes());
+  const aliases = []; try { GmailApp.getAliases().forEach(function (a) { aliases.push(String(a).toLowerCase()); }); } catch (e) { /* no alias list */ }
+  const routes = [{ user: from, label: "delegated access to " + from }];
+  if (aliases.indexOf(from.toLowerCase()) >= 0) routes.push({ user: "me", label: "your 'Send mail as' address" });
+  const errs = [];
+  for (let i = 0; i < routes.length; i++) {
+    const res = UrlFetchApp.fetch("https://gmail.googleapis.com/gmail/v1/users/" + encodeURIComponent(routes[i].user) + "/messages/send", {
+      method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, payload: JSON.stringify({ raw: raw }), muteHttpExceptions: true });
+    const code = res.getResponseCode();
+    if (code >= 200 && code < 300) return routes[i].label;
+    errs.push(routes[i].label + ": " + code + " " + String(res.getContentText()).replace(/\s+/g, " ").slice(0, 200));
+  }
+  throw new Error(errs.join(" | "));
+}
+
+function FY27_mimeFor_(email) {
+  return FY27_mimeMessage_(email, { b64: function (str) { return Utilities.base64Encode(Utilities.newBlob(str).getBytes()); } });
+}
+
+function FY27_readTemplates_() {
+  const sh = FY27_ensureTemplateSheet_();
+  return FY27_readStoreValues_(sh, FY27_ROSTER_TEMPLATE_HEADER.length);
+}
+
+/** Menu: send each mailbox's email to yourself, merged with a real ready client when there is one (a sample otherwise), so you can see the wording and prove the sending route works. */
+function FY27_rosterEmailTest() {
+  const ss = SpreadsheetApp.getActive(), ui = SpreadsheetApp.getUi();
+  const me = (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || "").trim();
+  if (!me) throw new Error("Could not read your email address from Google.");
+  const templates = FY27_readTemplates_();
+  const ro = ss.getSheetByName(FY27_CFG.SHEETS.ROSTER_OUTREACH), H = FY27_OUTREACH_HEADERS;
+  const readyBy = {};
+  if (ro && ro.getLastRow() >= 2) {
+    ro.getRange(2, 1, ro.getLastRow() - 1, H.length).getValues().forEach(function (r) {
+      const o = {}; H.forEach(function (h, i) { o[h] = r[i]; });
+      FY27_salesloftRows_([o]).forEach(function (f) { if (!readyBy[f[12]]) readyBy[f[12]] = f; });
+    });
+  }
+  const report = [];
+  templates.forEach(function (t) {
+    const box = FY27_str_(t[0]);
+    const sample = readyBy[box] ? readyBy[box].slice() : [me, "Pat", "Sample", "", "Sample College", "CSM Name", "2027-02", 24, box + " 101: COHORT-1 (24 students, starts 2027-02)", "", "", "", box];
+    sample[0] = me; sample[11] = "";
+    const built = FY27_rosterEmails_([sample], [t]);
+    if (built.problems.length) { report.push(box + ": not sent. " + built.problems[0].problem); return; }
+    const e = built.emails[0]; e.subject = "[TEST] " + e.subject; e.bcc = "";
+    try { report.push(box + ": test sent from " + e.from + " to " + me + " (via " + FY27_gmailSend_(e.from, FY27_mimeFor_(e)) + ")."); }
+    catch (err) { report.push(box + ": could NOT send as " + e.from + ". " + err.message); }
+  });
+  ui.alert("Roster email test", (report.join("\n\n") || "No template rows found.") + "\n\nIf a mailbox could not send: check the From address, that you have delegated access to it, or add it as a 'Send mail as' address in your Gmail settings (Accounts and Import), then try again. If Google blocks the script itself, ask Kaplan IT to allow it.", ui.ButtonSet.OK);
+}
+
+/** Menu: send the roster request to the Ready clients from their shared inbox, then mark them sent (Roster Stage, Outreach Log, Change Log). */
+function FY27_rosterEmailSend() {
+  const ss = SpreadsheetApp.getActive(), ui = SpreadsheetApp.getUi(), cfg = FY27_CFG;
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(30000)) throw new Error("Another refresh or edit is running. Try again in 30 seconds.");
+  const started = new Date().getTime();
+  try {
+    const counts = FY27_buildSalesloftFile_(ss);
+    const ex = ss.getSheetByName(cfg.SHEETS.SALESLOFT_EXPORT), W = FY27_SALESLOFT_HEADER.length;
+    const file = counts.ready ? ex.getRange(2, 1, counts.ready, W).getValues() : [];
+    const built = FY27_rosterEmails_(file, FY27_readTemplates_());
+    const tz = FY27_tz_(ss), today = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+    const logSh = ss.getSheetByName(cfg.SHEETS.OUTREACH_LOG);
+    const sentToday = logSh ? FY27_readStoreValues_(logSh, FY27_OUTREACH_LOG_HEADER.length).filter(function (r) { return FY27_str_(r[0]).slice(0, 10) === today; }).length : 0;
+    const room = Math.max(cfg.ROSTER_EMAIL_DAILY_CAP - sentToday, 0);
+    const probs = built.problems.map(function (p) { return "- " + p.account + ": " + p.problem; });
+    if (!built.emails.length) { ui.alert("Nothing to send", "No ready clients with a complete template." + (probs.length ? "\n\n" + probs.slice(0, 8).join("\n") : "") + "\n\nReady clients: " + counts.ready + ". Held by CSMs: " + counts.held + ". No contact: " + counts.noContact + ".", ui.ButtonSet.OK); return; }
+    const ask = ui.prompt("How many to send now?", built.emails.length + " clients are ready to email (" + counts.held + " held by CSMs, " + counts.noContact + " with no contact, " + counts.waiting + " emailed recently" + (probs.length ? ", " + probs.length + " with a problem" : "") +
+      "). The daily limit is " + cfg.ROSTER_EMAIL_DAILY_CAP + " and " + sentToday + " went out today. For a first run, type 5 to pilot. Leave blank for all " + Math.min(built.emails.length, room) + ".", ui.ButtonSet.OK_CANCEL);
+    if (ask.getSelectedButton() !== ui.Button.OK) return;
+    const typed = parseInt(String(ask.getResponseText()).trim(), 10);
+    const limit = Math.min(isNaN(typed) || typed < 1 ? built.emails.length : typed, built.emails.length, room);
+    if (limit < 1) { ui.alert("Daily limit reached", "The daily limit of " + cfg.ROSTER_EMAIL_DAILY_CAP + " has been used.", ui.ButtonSet.OK); return; }
+    const todo = built.emails.slice(0, limit);
+    const froms = Object.keys(todo.reduce(function (m, e) { m[e.from] = true; return m; }, {})).join(", ");
+    if (ui.alert("Send " + limit + " emails?", limit + " roster requests will be emailed from " + froms + ". Each client's lines then get Roster Stage '" + cfg.ROSTER_OUTREACH_STAGE + "'. This cannot be undone.", ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+    const sentIdx = {}, failed = [];
+    let consecutive = 0;
+    for (let i = 0; i < todo.length; i++) {
+      if (new Date().getTime() - started > 300000) { failed.push("Stopped at 5 minutes (the Apps Script limit); run it again for the rest."); break; }
+      try { FY27_gmailSend_(todo[i].from, FY27_mimeFor_(todo[i])); sentIdx[todo[i].fileIndex] = true; consecutive = 0; }
+      catch (err) { failed.push(FY27_str_(file[todo[i].fileIndex][4]) + ": " + err.message); if (++consecutive >= 3) { failed.push("Stopped after 3 failures in a row."); break; } }
+      if (i % 10 === 9) ss.toast((i + 1) + " of " + todo.length + " sent...", "FY27 Forecast", 5);
+    }
+    // anything not sent is marked so the "mark as sent" step leaves it alone
+    const marks = file.map(function (r, i) { return [sentIdx[i] ? "" : "Not sent"]; });
+    ex.getRange(2, 12, marks.length, 1).setValues(marks);
+    const nSent = Object.keys(sentIdx).length;
+    if (nSent) FY27_rosterMarkSentCore_(ss, "Gmail " + Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm"), "Gmail");
+    ui.alert("Roster email", nSent + " sent and marked '" + cfg.ROSTER_OUTREACH_STAGE + "'." + (built.emails.length - nSent ? " " + (built.emails.length - nSent) + " ready clients were not sent this time." : "") +
+      (failed.length ? "\n\nProblems:\n" + failed.slice(0, 6).join("\n") : "") + (probs.length ? "\n\nLeft out (fix, then run again):\n" + probs.slice(0, 6).join("\n") : "") +
+      "\n\nThe CSM tab shows the new stage after the next refresh. Replies arrive in the shared inbox.", ui.ButtonSet.OK);
   } finally { lock.releaseLock(); }
 }
 

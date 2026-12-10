@@ -19,6 +19,7 @@ const FY27_CFG = {
     OUTREACH_HOLDS: "Outreach Holds",       // the store behind the Hold box: one row per client a CSM keeps out of the auto-send
     OUTREACH_CONTACTS: "Outreach Contacts", // paste: the roster contact per account (Full ID, name, email) from a Salesforce report
     OUTREACH_LOG: "Outreach Log",           // append-only: each batch marked as sent
+    ROSTER_EMAIL_TEMPLATES: "Roster Email Templates", // the wording, From address and roster link for the Nursing and Med inboxes
     SALESLOFT_EXPORT: "Salesloft Export",   // the file to import into Salesloft (one line per Ready client)
     CHANGE_LOG: "Change Log",          // append-only: who changed what on a CSM / review tab, when, from and to, with their comment
     SNAPSHOTS: "Forecast Snapshots",   // one block of rows per refresh: every forecast line as it stood (append-only, oldest blocks pruned)
@@ -171,6 +172,8 @@ const FY27_CFG = {
   ROSTER_OUTREACH_WINDOW_MONTHS: 3,     // list cohorts starting this month through this many months ahead (a start month that has passed is listed too, flagged)
   ROSTER_OUTREACH_MIN_DAYS: 14,         // do not list a client for a new request until this many days after the last one
   ROSTER_OUTREACH_HIGH_VALUE: 100000,   // forecast $ at stake at or above this is flagged "consider sending it yourself" (flag only; the CSM decides). 0 = off
+  ROSTER_MAILBOXES: { "Nursing": ["NURSING COURSE", "IHUMAN"], "Med": ["MED COURSE", "ALLIED HEALTH COURSE"] }, // which shared inbox sends for a client: the one with most of its forecast $ in these product groups
+  ROSTER_EMAIL_DAILY_CAP: 150,          // most roster emails the menu sends in one day (all inboxes together)
   ROSTER_OUTREACH_STAGE: "Outreach sent", // the Roster Stage set on a client's lines when its request is marked as sent ("In progress" then means the client is working on its roster)
   WHAT_CHANGED_MOVERS: 40,        // rows on the "biggest movers" list of the What Changed tab
   WHAT_CHANGED_DEFAULT: "Start of this week (Mon)",   // what the What Changed tab compares with until someone picks another option (B3 on that tab)

@@ -2206,4 +2206,34 @@ function test82() {
   assert.strictEqual(merge(["Not needed", "Not needed"]), "Not needed");
   assert.strictEqual(merge(["Outreach sent", "Not started"]), "Not started");
 }
+
+// roster email: mailbox choice, merge, per-client emails, the raw message
+{
+  const E2 = E;
+  assert.strictEqual(E2.FY27_mailboxOf_("med course", { Nursing: ["NURSING COURSE"], Med: ["MED COURSE"] }), "Med");
+  assert.strictEqual(E2.FY27_mailboxOf_("OTHER", { Nursing: ["NURSING COURSE"] }), "");
+  const m = E2.FY27_mergeText_("Hi {first_name}\nLink: {roster_link}\nBye {nope}", { first_name: "Dee", roster_link: "" });
+  assert.strictEqual(m.text, "Hi Dee\nBye {nope}", "an empty optional link drops its line"); assert.deepStrictEqual(m.missing, ["{nope}"]);
+  const tpl = [["Nursing", "nursing@x.com", "Roster for {account}", "Hello {first_name}\n{cohort_list}\n{roster_link}", "https://hs.example/r", "sf@x.com"]];
+  const row = (o) => Object.assign(["dee@acme.edu", "", "Lee", "", "Acme <College>", "Pat", "2027-01", 20, "A (10 students); B (10 students)", "id", "k1;k2", "", "Nursing"], o);
+  const r1 = E2.FY27_rosterEmails_([row()], tpl);
+  assert.strictEqual(r1.emails.length, 1); const e = r1.emails[0];
+  assert.strictEqual(e.subject, "Roster for Acme <College>"); assert.ok(/^Hello there\nA \(10 students\)\nB \(10 students\)\nhttps/.test(e.text), "no first name -> there; cohorts one per line: " + e.text);
+  assert.ok(/&lt;College&gt;/.test(e.html) || !/College/.test(e.html), "html escaped"); assert.ok(/<a href="https:\/\/hs.example\/r">/.test(e.html), "link clickable"); assert.strictEqual(e.bcc, "sf@x.com");
+  const bad = E2.FY27_rosterEmails_([row({ 0: "a@b.com; c@d.com" }), row({ 12: "Med" }), row({ 11: "Marked sent" })], tpl);
+  assert.strictEqual(bad.emails.length, 0); assert.strictEqual(bad.problems.length, 2, "an already marked row is skipped silently");
+  assert.ok(/valid address/.test(bad.problems[0].problem) && /No template row for the mailbox 'Med'/.test(bad.problems[1].problem));
+  assert.ok(/no valid From/.test(E2.FY27_rosterEmails_([row()], [["Nursing", "", "s", "b", "", ""]]).problems[0].problem));
+  assert.ok(/\{wrong\}/.test(E2.FY27_rosterEmails_([row()], [["Nursing", "n@x.com", "s", "Hi {wrong}", "", ""]]).problems[0].problem));
+  const enc = { b64: (s) => Buffer.from(s, "utf8").toString("base64") };
+  const mime = E2.FY27_mimeMessage_({ from: "n@x.com", to: "d@y.com", bcc: "sf@x.com", subject: "Lista de alumnos - Peña", html: "<p>Hola – ñ</p>" }, enc);
+  assert.ok(/^From: n@x.com\r\nTo: d@y.com\r\nBcc: sf@x.com\r\nSubject: =\?UTF-8\?B\?/.test(mime), "non-ASCII subject is encoded");
+  assert.strictEqual(Buffer.from(mime.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString("utf8"), "<p>Hola – ñ</p>", "body survives");
+  assert.ok(!/Bcc/.test(E2.FY27_mimeMessage_({ from: "a@b.co", to: "c@d.co", subject: "s", html: "x" }, enc)));
+  // the client row carries the inbox with most of its dollars, and says when there are two
+  const lnx = (o) => Object.assign({ key: "k", fullId: "0014u00002AAAAAAAA", accountName: "Acme", csm: "Pat", rating: "Green", productName: "P", productGroup: "NURSING COURSE", cohortNames: "C", estStudents: 5, forecastMonth: "2027-01", forecastAmount: 1000, weightedAmount: 800, expectation: "Expected", stage: "Not started", bookingType: "Roster Chasing" }, o);
+  const rr = E2.FY27_rosterOutreach_([lnx({}), lnx({ key: "k2", productGroup: "MED COURSE", forecastAmount: 5000 })], { today: "2026-12", nowStamp: "2026-12-10 09:00:00", mailboxes: { Nursing: ["NURSING COURSE"], Med: ["MED COURSE"] }, contacts: { "0014u00002AAAAA": { first: "D", last: "L", email: "d@a.edu", title: "" } } });
+  assert.strictEqual(rr[0].mailbox, "Med"); assert.ok(rr[0].flags.some((f) => /Nursing and Med|Med and Nursing/.test(f) && /Med inbox/.test(f)), rr[0].flags.join("|"));
+}
+
 console.log("all engine tests passed");

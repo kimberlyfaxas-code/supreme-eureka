@@ -430,3 +430,11 @@ Not built yet: pushing to Salesloft through its API, and reading Salesloft / Sal
 
 ### Dec 10: a Google Sheets Table on a tab no longer stops the refresh
 If someone turns a tab into a Table (the "Table1" chip), its columns become typed and Sheets refuses number formats and some dropdowns on them ("You can't set the number format of cells in a typed column"). The refresh now skips only those steps, finishes everything else (snapshot, Roster Outreach, What Changed) and ends with a 60-second message naming the tab. The fix is still to click the Table1 chip > Convert to range (not Delete table).
+
+### Dec 10: roster email from the shared Nursing / Med Gmail inboxes (no Salesloft needed)
+Menu items under FY27 Forecast:
+- **Roster email: open the wording** - the `Roster Email Templates` tab (made on first use): one row per inbox with From address, Subject, Body, roster template link (e.g. Highspot) and an optional BCC (the Salesforce "Email to Salesforce" address logs each email on the contact). Fields: `{first_name} {account} {cohort_list} {first_start} {student_count} {csm} {mailbox} {roster_link}`.
+- **Roster email: send a test to myself** - sends each inbox's email to you (merged with a real ready client when there is one) and says which route worked.
+- **Roster email: send to the ready clients** - asks how many (type 5 for a pilot), confirms, sends, then sets Roster Stage "Outreach sent" and writes the Outreach Log and Change Log exactly as "mark as sent" does. A failed send is not marked. Daily cap `ROSTER_EMAIL_DAILY_CAP` (150).
+Which inbox: the one whose product groups (`ROSTER_MAILBOXES` in the config) hold most of the client's forecast $; a client with both gets one email and a flag.
+How it sends: Gmail's REST API through `UrlFetchApp` with the script's own token, as the shared inbox (delegated access), falling back to your own mailbox when the address is one of your "Send mail as" addresses. The first run asks you to authorize Gmail and external requests. If Kaplan IT blocks that, the test says so and the Salesloft file path still works.

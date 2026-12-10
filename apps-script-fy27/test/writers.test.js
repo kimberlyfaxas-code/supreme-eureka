@@ -21,7 +21,7 @@ function makeSheet(name) {
       vals.forEach((row, i) => row.forEach((v, j) => { if (typeof v === "string" && v[0] === "=") (sh.formulaLog = sh.formulaLog || []).push([r + i, c + j, v]); }));
       return this;
     },
-    setNumberFormat() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
+    setNumberFormat() { return this; }, setVerticalAlignment() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
     setBackground() { return this; }, clearDataValidations() { sh.validationsCleared = (sh.validationsCleared || 0) + 1; return this; }, clearNote() { sh.notesCleared = (sh.notesCleared || 0) + 1; return this; }, insertCheckboxes() { return this; }, setDataValidation() { return this; }, clearFormat() { return this; },
     setValue(v) { sh.cells[r + "," + c] = v; return this; }, setFormula(f) { (sh.formulaLog = sh.formulaLog || []).push([r, c, f]); return this; }, setFontColor() { return this; }, getValue() { return ""; }, setFormulas(f) { sh.formulas = (sh.formulas || []).concat(f); return this; }, clearContent() { return this; },
     createFilter() { sh.filterCreated = true; return this; },
@@ -48,8 +48,13 @@ const ss = {
   setActiveSheet() {}, moveActiveSheet() {},
   toast() {}
 };
-const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+const sent = [], fetchPlan = { fail: {} };
+const UrlFetchApp = { fetch: (url, o) => { const user = decodeURIComponent(url.split("/users/")[1].split("/")[0]); sent.push({ user, payload: JSON.parse(o.payload) }); const fail = fetchPlan.fail[user]; return { getResponseCode: () => (fail ? 403 : 200), getContentText: () => (fail ? "Delegation denied for csm@example.com" : "{\"id\":\"m1\"}") }; } };
+const ScriptApp = { getOAuthToken: () => "tok" };
+const GmailApp = { getAliases: () => ["med@example.com"] };
+Utilities.base64EncodeWebSafe = (b) => Buffer.from(b).toString("base64url"); Utilities.base64Encode = (b) => Buffer.from(b).toString("base64"); Utilities.newBlob = (str) => ({ getBytes: () => Buffer.from(str, "utf8") });
+const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", "UrlFetchApp", "ScriptApp", "GmailApp", src +
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -516,6 +521,57 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(ro.cells["2,1"] && /^Sent .* - waiting$/.test(ro.cells["2,1"]), "the tab shows Sent right away: " + ro.cells["2,1"]);
   fileRows.forEach((r, i) => { r[11] = "Marked sent"; });
   assert.strictEqual(api.FY27_rosterMarkSentCore_(ss).clients, 0, "marking twice does nothing");
+
+  // roster email: the templates tab, the test send, the real send through the shared inboxes
+  {
+    const tp = api.FY27_ensureTemplateSheet_();
+    assert.ok(tp.grids.some((x) => x.vals.length === 2 && x.vals[0][0] === "Nursing"), "starter wording for Nursing and Med is written");
+    const tv = [["Nursing", "nursing@example.com", "Roster for {account}", "Hello {first_name},\n{cohort_list}\nLink: {roster_link}", "https://hs.example/roster", "sf@example.com"], ["Med", "med@example.com", "Roster for {account}", "Hello {first_name}", "", ""]];
+    tp.getLastRow = () => 3; tp.getLastColumn = () => 6; tp.readValues = (r, c, nr, nc) => [api.FY27_ROSTER_TEMPLATE_HEADER].concat(tv).slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc));
+    const uiLog = []; const ui = { Button: { OK: "OK", YES: "YES", NO: "NO", CANCEL: "CANCEL" }, ButtonSet: { OK: 1, OK_CANCEL: 2, YES_NO: 3 }, alert: (t, m) => { uiLog.push(t + " | " + m); return "YES"; },
+      prompt: () => ({ getSelectedButton: () => "OK", getResponseText: () => "" }) };
+    SpreadsheetApp.getUi = () => ui; ss.setActiveSheet = () => {};
+    const exRows = [["dee@acme.edu", "Dee", "Lee", "Dean", "Acme College", "Pat", "2027-01", 20, "Prep: Spring RN (20 students, starts 2027-01)", "0014u00002AAAAAAAA", "k1", "", "Nursing"],
+      ["hal@held.edu", "Hal", "Hu", "", "Held U", "Pat", "2027-01", 10, "Med: Cohort A (10 students, starts 2027-01)", "0014u00002BBBBBBBB", "k2", "", "Med"]];
+    const roRows = exRows.map((f, i) => { const o = {}; api.FY27_OUTREACH_HEADERS.forEach((h) => { o[h] = ""; }); Object.assign(o, { "Status": "Ready", "Contact email": f[0], "First Name": f[1], "Last Name": f[2], "Title": f[3], "Account": f[4], "CSM": f[5], "First start": f[6], "Students expected": f[7], "Cohorts needing a roster": f[8], "Full ID": f[9], "Line Keys": f[10], "Mailbox": f[12] }); return api.FY27_OUTREACH_HEADERS.map((h) => o[h]); });
+    const roS = sheets[CFG.SHEETS.ROSTER_OUTREACH]; roS.getLastRow = () => 3; roS.readValues = (r, c, nr, nc) => [api.FY27_OUTREACH_HEADERS].concat(roRows).slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc));
+    sent.length = 0;
+    api.FY27_rosterEmailTest();
+    assert.strictEqual(sent.length, 2, "a test goes out for each mailbox");
+    assert.deepStrictEqual(sent.map((x) => x.user), ["nursing@example.com", "med@example.com"], "sent through the shared inbox itself (delegated access)");
+    const raw = Buffer.from(sent[0].payload.raw, "base64url").toString("utf8");
+    assert.ok(/^From: nursing@example.com\r\nTo: csm@example.com\r\n/.test(raw) && /Subject: \[TEST\] Roster for Acme College/.test(raw) && !/Bcc:/.test(raw), "test goes to me, marked TEST, without the Salesforce BCC: " + raw.slice(0, 160));
+    // delegation refused for med, but med is one of my Send-As addresses: falls back to my own mailbox
+    sent.length = 0; fetchPlan.fail["med@example.com"] = true;
+    api.FY27_rosterEmailTest();
+    assert.deepStrictEqual(sent.map((x) => x.user), ["nursing@example.com", "med@example.com", "me"], "tries the alias route when delegation is refused");
+    // refused everywhere: says why, sends nothing it claims
+    sent.length = 0; fetchPlan.fail["nursing@example.com"] = true; uiLog.length = 0;
+    api.FY27_rosterEmailTest();
+    assert.ok(/could NOT send as nursing@example.com.*Delegation denied/.test(uiLog[0]), "the failure and its reason are shown");
+    fetchPlan.fail = {};
+
+    // the real send: both clients, marked sent, logged
+    const exS = sheets[CFG.SHEETS.SALESLOFT_EXPORT];
+    const origBuild = api.FY27_buildSalesloftFile_; // the real builder runs: it reads the Roster Outreach rows above
+    sent.length = 0; uiLog.length = 0;
+    const lg2 = sheets[CFG.SHEETS.OUTREACH_LOG], lg2W = [], lg2G = lg2.getRange; lg2.getLastRow = () => 1; lg2.getRange = (r, c, nr, nc) => { const x = lg2G(r, c, nr, nc); const sv = x.setValues; x.setValues = function (v) { if (r === 2) lg2W.push(v); return sv.call(this, v); }; return x; };
+    const exG = exS.getRange; exS.getRange = (r, c, nr, nc) => { const x = exG(r, c, nr, nc); const sv = x.setValues; x.setValues = function (v) { if (r === 2 && c === 12 && nc === 1) v.forEach((m, i) => { exRows[i][11] = m[0]; }); return sv.call(this, v); }; return x; };
+    exS.getLastRow = () => 3; exS.readValues = (r, c, nr, nc) => [api.FY27_SALESLOFT_HEADER].concat(exRows).slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc));
+    api.FY27_rosterEmailSend();
+    assert.deepStrictEqual(sent.map((x) => x.user), ["nursing@example.com", "med@example.com"], "each client is emailed from its own inbox");
+    assert.ok(/^To: dee@acme.edu/m.test(Buffer.from(sent[0].payload.raw, "base64url").toString("utf8")) && /Bcc: sf@example.com/.test(Buffer.from(sent[0].payload.raw, "base64url").toString("utf8")), "client is the recipient, Salesforce address is BCC'd");
+    assert.ok(/2 sent and marked 'Outreach sent'/.test(uiLog[uiLog.length - 1]), "reported: " + uiLog[uiLog.length - 1]);
+    assert.strictEqual(lg2W.length, 1, "the Outreach Log got the batch"); assert.strictEqual(lg2W[0].length, 2);
+    assert.ok(/Gmail/.test(lg2W[0][0][7]), "batch says Gmail");
+    // a failed send is not marked as sent
+    exRows.forEach((r) => { r[11] = ""; });
+    sent.length = 0; uiLog.length = 0; lg2W.length = 0; fetchPlan.fail["med@example.com"] = true; fetchPlan.fail["me"] = true;
+    api.FY27_rosterEmailSend();
+    assert.ok(/1 sent and marked/.test(uiLog[uiLog.length - 1]) && /Delegation denied/.test(uiLog[uiLog.length - 1]), "one sent, one failure reported");
+    assert.strictEqual(lg2W[0].length, 1, "only the client that went out is logged");
+    fetchPlan.fail = {};
+  }
   Utilities.formatDate = savedFmt;
 }
 
