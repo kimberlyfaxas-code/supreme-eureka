@@ -406,3 +406,17 @@ The What Changed tab no longer compares only with the previous refresh (useless 
 
 The grey hover hints on column headers are easy to forget and Apps Script cannot make them larger or change their style. New menu item **FY27 Forecast > Help for this tab** shows every hint on the open tab on one large, readable page (blue-edged cards, one per column). It reads the notes live, so it always matches the tab.
 
+## Dec 10: Roster outreach (phase 1: the list, the CSM hold, the Salesloft file, mark as sent)
+
+**Roster Outreach tab** (rebuilt every refresh, after the snapshot): one row per client with a first-time, roster-chasing cohort that OTC already has and whose Roster Stage is still "Not started" (not Not Expected / Captured, not a rebooking, start month this month through `ROSTER_OUTREACH_WINDOW_MONTHS` (3) ahead; a start month that has passed is listed and flagged). One email per client: the cohorts, student counts and start months are summarised in one cell, with the forecast $ at stake, rating, the contact, and "Check before sending" flags (high value `ROSTER_OUTREACH_HIGH_VALUE` 100,000, Red / Gray rating, start month passed, mixed rebooking, several CSMs). Flags never remove a client: the CSM decides.
+
+**The CSM's Hold box.** Yellow columns **Hold** (pick "Hold - I will send it myself") and **Hold reason**. The hold is per client (by Full ID), saved at once to the **Outreach Holds** tab, shown on the row ("Held by CSM"), recorded in the Change Log with the reason, and kept across refreshes. Clearing it releases the client (the status returns to Ready at the next refresh). A held client is never in the Salesloft file.
+
+**Status** per client: Ready, Held by CSM, No contact (no roster contact on the **Outreach Contacts** tab), Renewal first (the contract has ended: a renewal conversation, not a roster request), Sent <date> - waiting (a request went out in the last `ROSTER_OUTREACH_MIN_DAYS` (14) days).
+
+**Contacts.** The forecast file has no contact data. Paste a Salesforce report on **Outreach Contacts** (Full ID, Account Name, First Name, Last Name, Email, Title); the first row per account is used.
+
+**Menu: FY27 Forecast > Roster outreach: make the Salesloft file** writes the **Salesloft Export** tab (one row per Ready client: email, first_name, last_name, title, account_name, csm, first_cohort_start, student_count, cohort_list; plus Full ID, Line Keys and Marked sent, which stay unmapped on import). File > Download > CSV, import into Salesloft, add to the roster-request cadence. **Mark the Salesloft file as sent** (after the import) asks for confirmation, then sets Roster Stage (`ROSTER_OUTREACH_STAGE`, "In progress") on each client's lines through the Overrides store (the CSM's own comment is kept and a note added; a line already at Received - held or Submitted is not moved back), appends the batch to the **Outreach Log**, writes the Change Log (who, from, to), and shows "Sent <date> - waiting" on the tab. The CSM tab and totals show the stage after the next refresh.
+
+Not built yet: pushing to Salesloft through its API, and reading Salesloft / Salesforce activity back to confirm what was sent (phase 2 and 3, once the Salesloft admin has agreed access). OTC carries a start month, not a day, so there is no roster due date. Roster-chasing lines with no cohort in OTC yet (baseline only) are not listed: there is no roster to ask for.
+

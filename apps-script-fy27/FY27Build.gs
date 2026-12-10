@@ -19,6 +19,10 @@ function onOpen() {
     .addItem("Refresh the baseline from the booking crosstab (preview first)", "FY27_refreshBaseline")
     .addItem("Show the Read Me", "FY27_showReadMe")
     .addItem("Help for this tab (the column hints, in large print)", "FY27_showTabHelp")
+    .addSeparator()
+    .addItem("Roster outreach: make the Salesloft file (ready clients only)", "FY27_rosterExport")
+    .addItem("Roster outreach: mark the Salesloft file as sent (sets Roster Stage)", "FY27_rosterMarkSent")
+    .addSeparator()
     .addItem("Backtest against 2026 forecast", "FY27_runBacktest")
     .addToUi();
 }
@@ -251,6 +255,8 @@ function FY27_runOnce_() {
     try { FY27_appendRunLog_(ss, result, T.summary()); } catch (logErr) { ss.toast("Run Log skipped: " + logErr.message, "FY27 Forecast", 8); }
     try { FY27_appendSnapshot_(ss, result); } catch (snapErr) { ss.toast("Forecast snapshot skipped: " + snapErr.message, "FY27 Forecast", 8); }
     T.mark("snapshot");
+    try { FY27_writeRosterOutreach_(ss, result); } catch (roErr) { ss.toast("Roster Outreach skipped: " + roErr.message, "FY27 Forecast", 8); }
+    T.mark("roster outreach");
     try { FY27_writeWhatChanged_(ss); } catch (wcErr) { ss.toast("What Changed skipped: " + wcErr.message, "FY27 Forecast", 8); }     // after the snapshot: now = the block just written
     T.mark("what changed");
     FY27_ensureReadMe_();
@@ -923,6 +929,169 @@ function FY27_storedRec_(header, values, keyField, key) {
   const kc = header.indexOf(keyField);
   for (let i = 0; i < values.length; i++) if (FY27_str_(values[i][kc]) === key) { const o = {}; header.forEach(function (h, j) { o[h] = values[i][j]; }); return o; }
   return null;
+}
+
+/* ---------------- Roster Outreach: who needs a roster request, the CSM's Hold box, the Salesloft file, marking it sent ---------------- */
+
+/** A small store tab (header row, never rebuilt by a refresh). */
+function FY27_ensureStoreSheet_(name, header, widths) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  const cur = sh.getRange(1, 1, 1, header.length).getValues()[0];
+  if (!header.every(function (h, i) { return cur[i] === h; })) sh.getRange(1, 1, 1, header.length).setValues([header]);
+  sh.getRange(1, 1, 1, header.length).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.setFrozenRows(1);
+  if (widths) FY27_setWidths_(sh, widths);
+  return sh;
+}
+
+function FY27_readStoreValues_(sh, width) {
+  const n = sh.getLastRow();
+  return n > 1 ? sh.getRange(2, 1, n - 1, width).getValues().filter(function (r) { return FY27_str_(r[0]) !== ""; }) : [];
+}
+
+/** Rebuild the Roster Outreach tab from this build's lines, the Hold store, the contacts and the Outreach Log. */
+function FY27_writeRosterOutreach_(ss, result) {
+  const cfg = FY27_CFG, tz = FY27_tz_(ss), H = FY27_OUTREACH_HEADERS;
+  const holdSh = FY27_ensureStoreSheet_(cfg.SHEETS.OUTREACH_HOLDS, FY27_HOLD_HEADER, [150, 240, 200, 320, 200, 150]);
+  const conSh = FY27_ensureStoreSheet_(cfg.SHEETS.OUTREACH_CONTACTS, FY27_CONTACTS_HEADER, [150, 260, 120, 140, 260, 200]);
+  conSh.getRange(1, 1).setNote("Paste a Salesforce report here: one row per account with the contact who sends rosters. Full ID = the account's 15 or 18 character Salesforce ID (the Full ID on the CSM Forecast tab). If an account has several rows, the first one is used.");
+  const logSh = FY27_ensureStoreSheet_(cfg.SHEETS.OUTREACH_LOG, FY27_OUTREACH_LOG_HEADER, [150, 220, 150, 240, 240, 400, 300, 150]);
+  const holds = {}; FY27_readStoreValues_(holdSh, FY27_HOLD_HEADER.length).forEach(function (r) { holds[FY27_id15_(r[0])] = { hold: r[2], reason: r[3] }; });
+  const contacts = {}; FY27_readStoreValues_(conSh, FY27_CONTACTS_HEADER.length).forEach(function (r) { const id = FY27_id15_(r[0]); if (!contacts[id] && FY27_str_(r[4]) !== "") contacts[id] = { first: r[2], last: r[3], email: r[4], title: r[5] }; });
+  const sent = {}; FY27_readStoreValues_(logSh, FY27_OUTREACH_LOG_HEADER.length).forEach(function (r) { const id = FY27_id15_(r[2]), w = FY27_str_(r[0]); if (w > (sent[id] || "")) sent[id] = w; });
+  const nowStamp = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss");
+  const rows = FY27_rosterOutreach_(result.lines || [], { today: nowStamp.slice(0, 7), nowStamp: nowStamp, windowMonths: cfg.ROSTER_OUTREACH_WINDOW_MONTHS, minDays: cfg.ROSTER_OUTREACH_MIN_DAYS,
+    highValue: cfg.ROSTER_OUTREACH_HIGH_VALUE, holds: holds, sent: sent, contacts: contacts });
+  const sh = ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH) || ss.insertSheet(cfg.SHEETS.ROSTER_OUTREACH);
+  FY27_clearSheet_(sh, true);
+  const grid = [H].concat(rows.map(FY27_outreachTabRow_));
+  if (!rows.length) { const empty = H.map(function () { return ""; }); empty[2] = "Nobody needs a roster request right now."; grid.push(empty); }
+  sh.getRange(1, 1, grid.length, H.length).setValues(grid);
+  const n = Math.max(rows.length, 1), c = function (name) { return H.indexOf(name) + 1; };
+  sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
+  sh.getRange(2, c("Hold"), n, 2).setBackground("#FFF2CC");                      // yellow = the CSM types / picks here
+  sh.getRange(2, c("Hold"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([FY27_HOLD_VALUE], true).setAllowInvalid(false).build());
+  sh.getRange(2, c("Forecast $ at stake"), n, 1).setNumberFormat("$#,##0");
+  sh.getRange(2, c("Cohorts needing a roster"), n, 1).setWrap(true);
+  sh.getRange(2, c("Check before sending"), n, 1).setWrap(true);
+  sh.getRange(1, c("Hold")).setNote("YELLOW = you can use this. Pick it to keep this client OUT of the automatic roster request, for example a strained relationship or a key account you want to handle yourself. Add the reason in the next column (only people with access to this file see it). Clear it to put the client back. Saved straight away; the Change Log records it.");
+  sh.getRange(1, c("Status")).setNote("Ready = will be in the Salesloft file. Held by CSM = you kept it out. No contact = no roster contact on the Outreach Contacts tab. Renewal first = the contract has ended, so this is a renewal conversation, not a roster request. Sent = a request went out in the last " + cfg.ROSTER_OUTREACH_MIN_DAYS + " days.");
+  const rules = [];
+  const txt = function (text, color) { return SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith(text).setFontColor(color).setBold(true).setRanges([sh.getRange(2, 1, n, 1)]).build(); };
+  rules.push(txt("Ready", "#274E13"), txt("Held", "#990000"), txt("No contact", "#B45F06"), txt("Renewal", "#1155CC"), txt("Sent", "#666666"));
+  sh.setConditionalFormatRules(rules);
+  FY27_setWidths_(sh, [130, 130, 240, 190, 260, 80, 420, 90, 110, 70, 160, 240, 100, 320, 90, 90, 90, 130, 130]);
+  sh.hideColumns(c("First Name"), 5);
+  sh.setFrozenRows(1);
+  try { sh.getRange(1, 1, grid.length, H.length).createFilter(); } catch (x) { /* a filter already there */ }
+  FY27_protectCalc_(sh, [FY27_a1_(2, c("Hold")) + ":" + FY27_a1_(n + 1, c("Hold reason"))]);
+  return rows;
+}
+
+/** A CSM picks or clears Hold (or edits the reason): save it for the client (by Full ID), log it, and show it on the row now. */
+function FY27_onEditOutreach_(e, sh) {
+  const H = FY27_OUTREACH_HEADERS, c = function (name) { return H.indexOf(name) + 1; };
+  const c1 = e.range.getColumn(), c2 = e.range.getLastColumn();
+  if (!((c("Hold") >= c1 && c("Hold") <= c2) || (c("Hold reason") >= c1 && c("Hold reason") <= c2))) return;
+  const r1 = Math.max(2, e.range.getRow()), r2 = e.range.getLastRow();
+  if (r2 < r1) return;
+  const vals = sh.getRange(r1, 1, r2 - r1 + 1, H.length).getValues();
+  const store = FY27_ensureStoreSheet_(FY27_CFG.SHEETS.OUTREACH_HOLDS, FY27_HOLD_HEADER);
+  let data = FY27_readStoreValues_(store, FY27_HOLD_HEADER.length);
+  const ww = FY27_whoWhen_(), logRows = [], now = new Date();
+  vals.forEach(function (row, i) {
+    const id = FY27_id15_(row[c("Full ID") - 1]);
+    if (!id) return;
+    const hold = FY27_str_(row[c("Hold") - 1]), reason = FY27_str_(row[c("Hold reason") - 1]);
+    const prev = FY27_storedRec_(FY27_HOLD_HEADER, data, "Full ID", id);
+    const rec = { "Full ID": id, "Account": row[c("Account") - 1], "Hold": hold, "Reason": reason, "Updated By": ww.who, "Updated At": now, empty: hold === "" && reason === "" };
+    data = FY27_upsertOverride_(FY27_HOLD_HEADER, data, rec, "Full ID").values;
+    const was = prev && FY27_str_(prev["Hold"]) !== "" ? "Held by CSM" : "Auto-send";
+    FY27_changeEntries_({ when: ww.when, who: ww.who, tab: "Roster Outreach", account: row[c("Account") - 1], product: "", key: id, comment: reason,
+      fields: [{ label: "Roster auto-send", from: was, to: hold ? "Held by CSM" : "Auto-send" }, { label: "Hold reason", from: prev ? FY27_str_(prev["Reason"]) : "", to: reason }] }).forEach(function (x) { logRows.push(x); });
+    sh.getRange(r1 + i, c("Status")).setValue(hold ? "Held by CSM" : "Released - status updates at the next refresh");
+  });
+  const last = store.getLastRow();
+  if (last > 1) store.getRange(2, 1, last - 1, FY27_HOLD_HEADER.length).clearContent();
+  if (data.length) store.getRange(2, 1, data.length, FY27_HOLD_HEADER.length).setValues(data);
+  FY27_logChanges_(logRows);
+}
+
+/** The Salesloft file: one line per Ready client on the Roster Outreach tab. Returns the counts. */
+function FY27_buildSalesloftFile_(ss) {
+  const cfg = FY27_CFG, H = FY27_OUTREACH_HEADERS;
+  const ro = ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH);
+  if (!ro || ro.getLastRow() < 2) throw new Error("The Roster Outreach tab is empty. Run Build / refresh forecast first.");
+  const objs = ro.getRange(2, 1, ro.getLastRow() - 1, H.length).getValues().map(function (r) { const o = {}; H.forEach(function (h, i) { o[h] = r[i]; }); return o; });
+  const file = FY27_salesloftRows_(objs);
+  const sh = ss.getSheetByName(cfg.SHEETS.SALESLOFT_EXPORT) || ss.insertSheet(cfg.SHEETS.SALESLOFT_EXPORT);
+  FY27_clearSheet_(sh, false);
+  const grid = [FY27_SALESLOFT_HEADER].concat(file.length ? file : []);
+  sh.getRange(1, 1, grid.length, FY27_SALESLOFT_HEADER.length).setValues(grid);
+  sh.getRange(1, 1, 1, FY27_SALESLOFT_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.getRange(1, FY27_SALESLOFT_HEADER.length - 2).setNote("Full ID, Line Keys and Marked sent are for the 'mark as sent' step. Leave them unmapped when you import into Salesloft.");
+  sh.setFrozenRows(1);
+  FY27_setWidths_(sh, [240, 110, 120, 160, 240, 130, 90, 90, 500, 130, 200, 160]);
+  const count = function (p) { return objs.filter(function (o) { return FY27_str_(o["Status"]).indexOf(p) === 0; }).length; };
+  return { ready: file.length, held: count("Held"), noContact: count("No contact"), renewalFirst: count("Renewal"), waiting: count("Sent") };
+}
+
+/** Menu: build the Salesloft Export tab. File > Download > CSV, then import it into Salesloft. */
+function FY27_rosterExport() {
+  const ss = SpreadsheetApp.getActive();
+  const r = FY27_buildSalesloftFile_(ss);
+  ss.setActiveSheet(ss.getSheetByName(FY27_CFG.SHEETS.SALESLOFT_EXPORT));
+  ss.toast(r.ready + " clients in the file. Left out: " + r.held + " held by CSMs, " + r.noContact + " with no contact, " + r.renewalFirst + " renewal first, " + r.waiting + " emailed recently. Download as CSV, import into Salesloft, then use 'mark the Salesloft file as sent'.", "FY27 Forecast", 20);
+}
+
+/** Mark the rows of the Salesloft Export tab as sent: Roster Stage on their lines, the Outreach Log, the Change Log, and the Roster Outreach tab's status. Returns the plan's counts. */
+function FY27_rosterMarkSentCore_(ss, batch) {
+  const cfg = FY27_CFG, W = FY27_SALESLOFT_HEADER.length;
+  const ex = ss.getSheetByName(cfg.SHEETS.SALESLOFT_EXPORT);
+  if (!ex || ex.getLastRow() < 2) throw new Error("There is no Salesloft file. Use 'make the Salesloft file' first.");
+  const file = ex.getRange(2, 1, ex.getLastRow() - 1, W).getValues();
+  const ov = FY27_ensureOverridesSheet_(), oh = FY27_OVERRIDE_HEADER;
+  const lastOv = ov.getLastRow();
+  const store = lastOv > 1 ? ov.getRange(2, 1, lastOv - 1, oh.length).getValues() : [];
+  const ww = FY27_whoWhen_();
+  const plan = FY27_rosterSentPlan_(file, oh, store, { who: ww.who, when: ww.when, whenDate: new Date(), stage: cfg.ROSTER_OUTREACH_STAGE, batch: batch || ww.when });
+  if (lastOv > 1) ov.getRange(2, 1, lastOv - 1, oh.length).clearContent();
+  if (plan.overrides.length) ov.getRange(2, 1, plan.overrides.length, oh.length).setValues(plan.overrides);
+  if (plan.outreachLog.length) {
+    const lg = FY27_ensureStoreSheet_(cfg.SHEETS.OUTREACH_LOG, FY27_OUTREACH_LOG_HEADER, [150, 220, 150, 240, 240, 400, 300, 150]);
+    const next = Math.max(lg.getLastRow(), 1) + 1;
+    lg.getRange(next, 1, plan.outreachLog.length, 1).setNumberFormat("@");
+    lg.getRange(next, 1, plan.outreachLog.length, FY27_OUTREACH_LOG_HEADER.length).setValues(plan.outreachLog);
+  }
+  FY27_logChanges_(plan.changeLog);
+  // show it on the file and on the Roster Outreach tab
+  const marks = file.map(function (r) { return [FY27_str_(r[11]) !== "" ? r[11] : (FY27_str_(r[10]) !== "" ? "Marked sent " + ww.when : "")]; });
+  ex.getRange(2, W, marks.length, 1).setValues(marks);
+  const ro = ss.getSheetByName(cfg.SHEETS.ROSTER_OUTREACH);
+  if (ro && ro.getLastRow() >= 2) {
+    const H = FY27_OUTREACH_HEADERS, ids = ro.getRange(2, H.indexOf("Full ID") + 1, ro.getLastRow() - 1, 1).getValues();
+    const sentIds = {}; plan.outreachLog.forEach(function (r) { sentIds[FY27_id15_(r[2])] = true; });
+    const st = ids.map(function (r) { return sentIds[FY27_id15_(r[0])] ? ["Sent " + ww.when.slice(0, 10) + " - waiting"] : null; });
+    st.forEach(function (v, i) { if (v) ro.getRange(2 + i, 1).setValue(v[0]); });
+  }
+  return plan;
+}
+
+/** Menu: confirm, then mark the Salesloft file as sent (use it after the file has been imported into Salesloft). */
+function FY27_rosterMarkSent() {
+  const ss = SpreadsheetApp.getActive(), ui = SpreadsheetApp.getUi();
+  const ex = ss.getSheetByName(FY27_CFG.SHEETS.SALESLOFT_EXPORT);
+  const todo = ex && ex.getLastRow() >= 2 ? ex.getRange(2, 1, ex.getLastRow() - 1, FY27_SALESLOFT_HEADER.length).getValues().filter(function (r) { return FY27_str_(r[11]) === "" && FY27_str_(r[10]) !== ""; }).length : 0;
+  if (!todo) { ui.alert("Nothing to mark", "The Salesloft Export tab has no clients that are not already marked as sent.", ui.ButtonSet.OK); return; }
+  const ans = ui.alert("Mark as sent?", todo + " clients on the Salesloft Export tab will be marked as emailed: their lines get Roster Stage '" + FY27_CFG.ROSTER_OUTREACH_STAGE + "' and a comment, and the batch is logged. Only do this after the file has been imported into Salesloft and the cadence started.", ui.ButtonSet.YES_NO);
+  if (ans !== ui.Button.YES) return;
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(30000)) throw new Error("Another refresh or edit is running. Try again in 30 seconds.");
+  try {
+    const plan = FY27_rosterMarkSentCore_(ss);
+    ss.toast(plan.clients + " clients (" + plan.lines + " lines) marked '" + FY27_CFG.ROSTER_OUTREACH_STAGE + "'. The CSM tab and totals show it after the next refresh.", "FY27 Forecast", 15);
+  } finally { lock.releaseLock(); }
 }
 
 /* ---------------- baseline refresh from the booking crosstab ---------------- */
@@ -2155,6 +2324,7 @@ function FY27_onEdit_(e) {
   const sh = e.range.getSheet();
   if (sh.getName() === cfg.SHEETS.BASELINE_REVIEW) { FY27_onEditBaseline_(e, sh); return; }
   if (sh.getName() === cfg.SHEETS.OTC_REVIEW) { FY27_onEditOtc_(e, sh); return; }
+  if (sh.getName() === cfg.SHEETS.ROSTER_OUTREACH) { FY27_onEditOutreach_(e, sh); return; }
   if (sh.getName() === cfg.SHEETS.WHAT_CHANGED) {                                    // the "Compare with" picker: redraw the tab from the snapshots
     if (e.range.getRow() <= 3 && e.range.getLastRow() >= 3 && e.range.getColumn() <= 2 && e.range.getLastColumn() >= 2) FY27_writeWhatChanged_(SpreadsheetApp.getActive());
     return;

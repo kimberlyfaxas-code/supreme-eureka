@@ -2139,4 +2139,60 @@ function test82() {
   assert.deepStrictEqual(E.FY27_snapshotDeletePlan_(flat, 3, true), [{ from: 0, count: 4 }], "thin then cap: 17:00 of 12-07 is the oldest of 4 kept blocks and goes");
   assert.deepStrictEqual(E.FY27_snapshotDeletePlan_([], 5, true), []);
 }
+
+// Roster outreach: who needs a request, the CSM's hold, the Salesloft file, marking it sent
+{
+  assert.strictEqual(E.FY27_daysBetween_("2026-12-01 09:00:00", "2026-12-10 08:00:00"), 9);
+  const ln = (o) => Object.assign({ key: "k", fullId: "0014u00002AAAAAAAA", accountName: "Acme", csm: "Pat", rating: "Green", productName: "Prep Select", cohortNames: "Spring RN", estStudents: 20, forecastMonth: "2027-01",
+    forecastAmount: 10000, weightedAmount: 10000, expectation: "Expected", stage: "Not started", bookingType: "Roster Chasing" }, o);
+  const base = { today: "2026-12", nowStamp: "2026-12-10 08:00:00", windowMonths: 3, minDays: 14, highValue: 100000, holds: {}, sent: {}, contacts: { "0014u00002AAAAA": { first: "Dee", last: "Lee", email: "dee@acme.edu", title: "Dean" } } };
+  let rows = E.FY27_rosterOutreach_([ln({ key: "a" }), ln({ key: "b", productName: "Total Prep", cohortNames: "Fall PN", estStudents: 10, forecastMonth: "2027-02", forecastAmount: 5000 })], base);
+  assert.strictEqual(rows.length, 1, "one row per client");
+  assert.strictEqual(rows[0].status, "Ready"); assert.strictEqual(rows[0].students, 30); assert.strictEqual(rows[0].value, 15000); assert.strictEqual(rows[0].firstMonth, "2027-01");
+  assert.deepStrictEqual(rows[0].keys, ["a", "b"]); assert.ok(/Prep Select: Spring RN \(20 students, starts 2027-01\); Total Prep: Fall PN \(10 students, starts 2027-02\)/.test(rows[0].cohorts), rows[0].cohorts);
+  assert.strictEqual(rows[0].email, "dee@acme.edu");
+  // who is left out
+  const none = [ln({ stage: "In progress" }), ln({ stage: "Submitted" }), ln({ expectation: "Not Expected" }), ln({ expectation: "Captured" }), ln({ bookingType: "Rebooking" }), ln({ bookingType: "Rebooking (assumed)", cohortNames: "" }),
+    ln({ forecastMonth: "2027-06" }), ln({ cohortNames: "" })];
+  assert.strictEqual(E.FY27_rosterOutreach_(none, base).length, 0, "booked, in progress, not expected, rebookings, no cohort in OTC and far-off starts are not listed");
+  assert.strictEqual(E.FY27_rosterOutreach_([ln({ bookingType: "Mix", stage: "Not started | Not needed" })], base).length, 1, "a mix line still has a roster to chase");
+  // statuses
+  const st = (over, o2) => E.FY27_rosterOutreach_([ln(over || {})], Object.assign({}, base, o2 || {}))[0];
+  assert.strictEqual(st({}, { holds: { "0014u00002AAAAA": { hold: E.FY27_HOLD_VALUE, reason: "Strained relationship" } } }).status, "Held by CSM", "the CSM's hold keeps the client out");
+  assert.strictEqual(st({}, { holds: { "0014u00002AAAAA": { hold: E.FY27_HOLD_VALUE, reason: "Strained relationship" } } }).holdReason, "Strained relationship");
+  assert.strictEqual(st({}, { holds: { "0014u00002AAAAA": { hold: "", reason: "just a note" } } }).status, "Ready", "a reason alone is not a hold");
+  assert.strictEqual(st({}, { contacts: {} }).status, "No contact");
+  assert.strictEqual(st({ expectation: "Pending Contract" }).status, "Renewal first");
+  assert.strictEqual(st({}, { sent: { "0014u00002AAAAA": "2026-12-01 10:00:00" } }).status, "Sent 2026-12-01 - waiting");
+  assert.strictEqual(st({}, { sent: { "0014u00002AAAAA": "2026-11-20 10:00:00" } }).status, "Ready", "after MIN_DAYS it can be asked again");
+  assert.strictEqual(st({ expectation: "Pending Contract" }, { holds: { "0014u00002AAAAA": { hold: E.FY27_HOLD_VALUE } } }).status, "Held by CSM", "hold wins");
+  // flags: high value, rating, passed month, mix; flags never remove a client
+  const fl = st({ forecastAmount: 150000, rating: "Red", forecastMonth: "2026-11", bookingType: "Mix" }).flags.join(" | ");
+  assert.ok(/High value/.test(fl) && /Rating is Red/.test(fl) && /Start month has passed/.test(fl) && /rebookings/.test(fl), fl);
+  assert.strictEqual(st({ forecastAmount: 150000 }).status, "Ready", "a high value flag is only a flag: the CSM decides");
+  // ordering: Ready first, then by CSM
+  rows = E.FY27_rosterOutreach_([ln({ key: "x", fullId: "0014u00002BBBBBBBB", accountName: "Zed", csm: "Al" }), ln({ key: "y", fullId: "0014u00002CCCCCCCC", accountName: "Bee", csm: "Zo" }), ln({ key: "z" })],
+    Object.assign({}, base, { contacts: { "0014u00002AAAAA": { email: "a@x" }, "0014u00002CCCCC": { email: "c@x" } } }));
+  assert.deepStrictEqual(rows.map((r) => r.account + ":" + r.status), ["Acme:Ready", "Bee:Ready", "Zed:No contact"]);
+  // the Salesloft file: Ready only
+  const objs = rows.concat(E.FY27_rosterOutreach_([ln({ key: "h", fullId: "0014u00002DDDDDDDD", accountName: "Held Co" })], Object.assign({}, base, { contacts: { "0014u00002DDDDD": { email: "h@x" } }, holds: { "0014u00002DDDDD": { hold: E.FY27_HOLD_VALUE } } })))
+    .map((r) => { const a = E.FY27_outreachTabRow_(r), o = {}; E.FY27_OUTREACH_HEADERS.forEach((h, i) => { o[h] = a[i]; }); return o; });
+  const file = E.FY27_salesloftRows_(objs);
+  assert.deepStrictEqual(file.map((r) => r[0]), ["a@x", "c@x"], "only Ready clients with an email, none that are held");
+  assert.strictEqual(file[0][10], "z"); assert.strictEqual(file[0][4], "Acme");
+  // marking it sent
+  const OH = ["Line Key", "Account", "Product", "Forecast Month", "Override Amount", "Override Month", "Forecast Category", "Not Expected Reason", "Roster Stage", "Comment", "Updated By", "Updated At", "Status", "CSM Override"];
+  const row = (k, stage, comment) => { const r = OH.map(() => ""); r[0] = k; r[8] = stage; r[9] = comment; return r; };
+  const two = [["a@x", "", "", "", "Acme", "Pat", "2027-01", 30, "x", "0014u00002AAAAA", "a;b", ""], ["c@x", "", "", "", "Bee", "Zo", "2027-01", 5, "y", "0014u00002CCCCC", "c", "Marked sent earlier"]];
+  const plan = E.FY27_rosterSentPlan_(two, OH, [row("b", "Submitted", ""), row("a", "", "Customer wants March")], { who: "pat@x.edu", when: "2026-12-10 09:00:00", whenDate: "d", stage: "In progress", batch: "B1" });
+  assert.strictEqual(plan.clients, 1); assert.strictEqual(plan.skipped, 1, "a row already marked is skipped");
+  assert.strictEqual(plan.lines, 1, "line b is already Submitted and is not moved back");
+  const byK = {}; plan.overrides.forEach((r) => { byK[r[0]] = r; });
+  assert.strictEqual(byK.a[8], "In progress"); assert.strictEqual(byK.a[9], "Customer wants March | Roster request emailed via Salesloft on 2026-12-10", "the CSM's own comment is kept");
+  assert.strictEqual(byK.b[8], "Submitted"); assert.strictEqual(byK.a[10], "pat@x.edu");
+  assert.strictEqual(plan.outreachLog.length, 1); assert.deepStrictEqual(plan.outreachLog[0].slice(0, 5), ["2026-12-10 09:00:00", "pat@x.edu", "0014u00002AAAAA", "Acme", "a@x"]);
+  assert.deepStrictEqual(plan.changeLog.map((r) => [r[1], r[2], r[5], r[6], r[7], r[8]]), [["pat@x.edu", "Roster Outreach", "a", "Roster Stage", "Not started", "In progress"]]);
+  const again = E.FY27_rosterSentPlan_(two, OH, plan.overrides, { who: "pat@x.edu", when: "2026-12-10 09:30:00", whenDate: "d", stage: "In progress" });
+  assert.ok(!/Salesloft on 2026-12-10 \| Roster request/.test(again.overrides.filter((r) => r[0] === "a")[0][9]), "the note is not repeated");
+}
 console.log("all engine tests passed");

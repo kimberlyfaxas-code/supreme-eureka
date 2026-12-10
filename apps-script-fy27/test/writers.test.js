@@ -49,7 +49,7 @@ const ss = {
   toast() {}
 };
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, {}, Session, Utilities, Charts);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -437,6 +437,68 @@ assert.strictEqual(ovWrites.length, 0);
   const h = api.FY27_helpHtml_("Adjustment Lines", [{ label: "Baseline $", text: "These 663 lines total $-794,433 <b>of</b> baseline.\nTreat one as real: add it on Manual Add-Ons." }]);
   assert.ok(/Adjustment Lines/.test(h) && /Baseline \$/.test(h) && /&lt;b&gt;of&lt;\/b&gt;/.test(h) && /<br>/.test(h), "title, label, escaped text, line breaks");
   assert.ok(/no column hints/.test(api.FY27_helpHtml_("X", [])), "a tab without hints says so");
+}
+
+// Roster Outreach: the list, the CSM's Hold box, the Salesloft file, marking it sent
+{
+  const mk = (name, header, rows) => { const sh = makeSheet(name); sh.getLastRow = () => 1 + rows.length; sh.getLastColumn = () => header.length;
+    sh.readValues = (r, c, nr, nc) => { const all = [header].concat(rows); return all.slice(r - 1, r - 1 + nr).map((x) => { const y = x.slice(c - 1, c - 1 + nc); while (y.length < nc) y.push(""); return y; }); }; sheets[name] = sh; return sh; };
+  const pad2 = (n) => (n < 10 ? "0" : "") + n, savedFmt = Utilities.formatDate;
+  Utilities.formatDate = (d, tz, f) => { const y = d.getFullYear() + "-" + pad2(d.getMonth() + 1); return f === "yyyy-MM" ? y : y + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()); };
+  const now = new Date(), nextM = new Date(now.getFullYear(), now.getMonth() + 1, 1), mKey = nextM.getFullYear() + "-" + pad2(nextM.getMonth() + 1);
+  const ln = (o) => Object.assign({ key: "k1", fullId: "0014u00002AAAAAAAA", accountName: "Acme College", csm: "Pat", rating: "Green", productName: "Prep Select", cohortNames: "Spring RN", estStudents: 20, forecastMonth: mKey,
+    forecastAmount: 10000, weightedAmount: 10000, expectation: "Expected", stage: "Not started", bookingType: "Roster Chasing" }, o);
+  mk(CFG.SHEETS.OUTREACH_CONTACTS, ["Full ID", "Account Name", "First Name", "Last Name", "Email", "Title"], [["0014u00002AAAAAAAA", "Acme College", "Dee", "Lee", "dee@acme.edu", "Dean"], ["0014u00002BBBBBBBB", "Held U", "Hal", "Hu", "hal@held.edu", ""]]);
+  api.FY27_writeRosterOutreach_(ss, { lines: [ln({}), ln({ key: "k2", fullId: "0014u00002BBBBBBBB", accountName: "Held U", forecastAmount: 250000 }), ln({ key: "k3", stage: "In progress", fullId: "0014u00002CCCCCCCC", accountName: "Already" })] });
+  const ro = sheets[CFG.SHEETS.ROSTER_OUTREACH], H = api.FY27_OUTREACH_HEADERS;
+  assert.ok(ro && ro.grids.length >= 1, "the tab is written");
+  const g = ro.grids[ro.grids.length - 1].vals;
+  assert.deepStrictEqual(g[0], H); assert.strictEqual(g.length, 3, "header + two clients (the one already in progress is not listed)");
+  const acme = g.find((r) => r[2] === "Acme College");
+  assert.strictEqual(acme[0], "Ready"); assert.strictEqual(acme[H.indexOf("Contact email")], "dee@acme.edu"); assert.strictEqual(acme[H.indexOf("Line Keys")], "k1");
+  assert.ok(/High value/.test(g.find((r) => r[2] === "Held U")[H.indexOf("Check before sending")]), "a big client is flagged, not removed");
+  assert.ok(sheets[CFG.SHEETS.OUTREACH_HOLDS] && sheets[CFG.SHEETS.OUTREACH_LOG], "the store tabs exist");
+  assert.ok(ro.hidden.length >= 1, "helper columns are hidden");
+
+  // the CSM picks Hold on a row: saved to the Outreach Holds store, logged, shown at once
+  const holdCol = H.indexOf("Hold") + 1, reasonCol = H.indexOf("Hold reason") + 1;
+  const row = acme.slice(); row[holdCol - 1] = api.FY27_HOLD_VALUE; row[reasonCol - 1] = "Strained relationship";
+  ro.getLastRow = () => 2; ro.getLastColumn = () => H.length; ro.readValues = (r) => (r === 1 ? [H] : [row]);
+  const holds = sheets[CFG.SHEETS.OUTREACH_HOLDS], hw = [], hg = holds.getRange; holds.getLastRow = () => 1;
+  holds.getRange = (r, c, nr, nc) => { const x = hg(r, c, nr, nc); const sv = x.setValues; x.setValues = function (v) { if (r === 2) hw.push(v); return sv.call(this, v); }; return x; };
+  const clBefore = (sheets[CFG.SHEETS.CHANGE_LOG].grids || []).length;
+  api.FY27_onEdit_({ range: ro.getRange(2, holdCol, 1, 1) });
+  assert.strictEqual(hw.length, 1, "the hold is saved"); assert.deepStrictEqual([hw[0][0][0], hw[0][0][2], hw[0][0][3]], ["0014u00002AAAAA", api.FY27_HOLD_VALUE, "Strained relationship"], "by client (Full ID)");
+  assert.strictEqual(ro.cells["2,1"], "Held by CSM", "the row shows it straight away");
+  const logged = (sheets[CFG.SHEETS.CHANGE_LOG].grids || []).slice(clBefore).map((x) => x.vals).reduce((a, b) => a.concat(b), []);
+  assert.ok(logged.some((r) => r[6] === "Roster auto-send" && r[7] === "Auto-send" && r[8] === "Held by CSM" && r[9] === "Strained relationship"), "the hold is in the Change Log with its reason");
+  const n0 = hw.length; api.FY27_onEdit_({ range: ro.getRange(2, 1, 1, 1) }); assert.strictEqual(hw.length, n0, "editing a calculated column saves nothing");
+
+  // the Salesloft file: Ready clients only
+  row[holdCol - 1] = ""; row[reasonCol - 1] = ""; row[0] = "Ready";
+  const row2 = g.find((r) => r[2] === "Held U").slice();
+  ro.getLastRow = () => 3; ro.readValues = (r, c, nr, nc) => (r === 1 ? [H] : [row, row2]).map((x) => x.slice(c - 1, c - 1 + nc));
+  const info = api.FY27_buildSalesloftFile_(ss);
+  const ex = sheets[CFG.SHEETS.SALESLOFT_EXPORT], eg = ex.grids[ex.grids.length - 1].vals;
+  assert.deepStrictEqual(eg[0], api.FY27_SALESLOFT_HEADER); assert.strictEqual(eg.length, 3, "header + the two Ready clients");
+  assert.strictEqual(eg[1][0], "dee@acme.edu"); assert.strictEqual(eg[1][4], "Acme College"); assert.strictEqual(eg[1][10], "k1");
+  assert.strictEqual(info.ready, 2);
+
+  // marking it sent: stage on the lines, the Outreach Log, the Change Log, the status on the tab
+  const fileRows = [eg[1].slice(), eg[2].slice()];
+  ex.getLastRow = () => 3; ex.readValues = (r, c, nr) => (r === 1 ? [api.FY27_SALESLOFT_HEADER] : fileRows);
+  const ovW = [], ovG = sheets[CFG.SHEETS.OVERRIDES].getRange; sheets[CFG.SHEETS.OVERRIDES].getRange = (r, c, nr, nc) => { const x = ovG(r, c, nr, nc); const sv = x.setValues; x.setValues = function (v) { if (r === 2) ovW.push(v); return sv.call(this, v); }; return x; };
+  const lg = sheets[CFG.SHEETS.OUTREACH_LOG], lgW = [], lgG = lg.getRange; lg.getLastRow = () => 1; lg.getRange = (r, c, nr, nc) => { const x = lgG(r, c, nr, nc); const sv = x.setValues; x.setValues = function (v) { if (r === 2) lgW.push(v); return sv.call(this, v); }; return x; };
+  const plan = api.FY27_rosterMarkSentCore_(ss, "B1");
+  assert.strictEqual(plan.clients, 2); assert.strictEqual(plan.lines, 2);
+  const ovRows = ovW[ovW.length - 1];
+  assert.deepStrictEqual(ovRows.map((r) => [r[0], r[8]]), [["k1", CFG.ROSTER_OUTREACH_STAGE], ["k2", CFG.ROSTER_OUTREACH_STAGE]], "Roster Stage is set on each line");
+  assert.ok(/Roster request emailed via Salesloft on/.test(ovRows[0][9]) && ovRows[0][10] === "csm@example.com");
+  assert.strictEqual(lgW.length, 1); assert.strictEqual(lgW[0].length, 2); assert.strictEqual(lgW[0][0][4], "dee@acme.edu");
+  assert.ok(ro.cells["2,1"] && /^Sent .* - waiting$/.test(ro.cells["2,1"]), "the tab shows Sent right away: " + ro.cells["2,1"]);
+  fileRows.forEach((r, i) => { r[11] = "Marked sent"; });
+  assert.strictEqual(api.FY27_rosterMarkSentCore_(ss).clients, 0, "marking twice does nothing");
+  Utilities.formatDate = savedFmt;
 }
 
 // dashboard: data tabs + formulas + charts
