@@ -659,6 +659,19 @@ function FY27_fillFromSalesforce_(input) {
 /* ---------------- account merges ---------------- */
 
 /**
+ * Does a merged-away ID count as a logo that disappeared into the main account? "Yes" / "No" typed in the Account Merges tab wins. Blank = automatic:
+ * an ID in the AXXXXXX form is an admissions / student-org ID whose dollars stay with the account (never a logo of its own), anything else was its own account (for example the PN account merged into the RN account).
+ * Returns { count: true/false, reason }.
+ */
+function FY27_mergeLogoRule_(fromId, setting) {
+  const v = FY27_str_(setting).toLowerCase();
+  if (v === "yes" || v === "y" || v === "1") return { count: true, reason: "Counts as a separate logo that consolidated (set on the tab)" };
+  if (v === "no" || v === "n" || v === "0") return { count: false, reason: "Not a separate logo (set on the tab)" };
+  if (/^A\d+$/i.test(FY27_str_(fromId))) return { count: false, reason: "Not a separate logo (an A-ID: admissions dollars that stay with the account)" };
+  return { count: true, reason: "Counts as a separate logo that consolidated (it was its own account)" };
+}
+
+/**
  * Account Merges tab: "count this ID as that account". Rows of every input that carry the From ID (as a Full ID or a Student Org / Billing ID) are
  * rewritten to the Into account (its IDs, name, CSM, rating...) BEFORE anything is matched, so baseline, OTC cohorts, overrides and manual lines
  * all behave as one account. Chains (A into B, B into C) are followed. Returns copies; the inputs are not touched.
@@ -666,8 +679,8 @@ function FY27_fillFromSalesforce_(input) {
  */
 function FY27_applyMerges_(input) {
   const merges = (input.merges || []).filter(function (m) { return FY27_str_(m["From ID"]) || FY27_str_(m["Into ID"]); });
-  const results = [];
-  if (!merges.length) return { input: input, results: results };
+  const results = [], consolidated = {};
+  if (!merges.length) return { input: input, results: results, consolidated: [] };
   const key = function (v) { return FY27_id15_(v); };
   // find the account behind an ID: first Tableau row, else Salesforce row
   const acct = {};
@@ -755,9 +768,11 @@ function FY27_applyMerges_(input) {
     const f = m.__f;
     if (!info[f]) { results.push({ row: m.__row, status: "NOT APPLIED: merges back into itself (check the chain)" }); return; }
     const n = counts[f] || 0;
-    results.push({ row: m.__row, status: n ? "Applied: " + n + " rows now count as " + info[f].name : "NOT APPLIED: From ID not found in any data tab (check the ID)" });
+    const rule = FY27_mergeLogoRule_(m["From ID"], m["Count as separate logo?"]);
+    results.push({ row: m.__row, status: n ? "Applied: " + n + " rows now count as " + info[f].name : "NOT APPLIED: From ID not found in any data tab (check the ID)", logo: n ? rule.reason : "" });
+    if (n && rule.count) consolidated[info[f].name] = (consolidated[info[f].name] || 0) + 1;
   });
-  return { input: out, results: results };
+  return { input: out, results: results, consolidated: Object.keys(consolidated).sort().map(function (a) { return { account: a, count: consolidated[a] }; }) };
 }
 
 /* ---------------- normalizers ---------------- */
@@ -2106,6 +2121,7 @@ function FY27_buildForecast(input, cfg) {
       baselineTagStatus: baselineTagStatus,
       ihpSplit: ihpSplit,
       mergeResults: mergeApplied.results,
+      logoConsolidations: mergeApplied.consolidated || [],
       carry: carryStats,
       derivedAdjustments: derivedAdj,
       likelyAdjustments: likelyAdj,
@@ -3148,6 +3164,7 @@ function FY27_readmeLines_(cfg) {
     [""],
     ["SAME ACCOUNT, TWO IDs (e.g. a separate Billing ID created just for one booking)"],
     ["Add a row on the '" + cfg.SHEETS.MERGES + "' tab: From ID = the duplicate, Into ID = the main account (either can be a Full ID or Student Org ID). After the next refresh both count as one account. The Status column confirms."],
+    ["Logo counts: the dashboard's 'Retained logos' tile shows the retained count and, in parentheses, how many separate logos were consolidated into those accounts (for example a PN account merged into its RN account). Column E 'Count as separate logo?' on that tab decides it for each row: leave it blank for the automatic rule (an ID in the AXXXXXX form is admissions dollars that stay with the account, so it is not a logo; any other ID counts), or type Yes / No to override. Column F shows what was used."],
     [""],
     ["SALES CREDIT (Credit Type column)"],
     ["Kaplan's 12 / 18 month policy: the first 12 months of a product group earn New Logo or Cross Sell credit, and a client needs 18+ months since its last booking of that group to earn it again. Lines tied to a " + (cfg.FORECAST_YEAR - 1) + " baseline row are Renewal (Tableau's Next Booking Type). Lines with no baseline get the credit the policy gives them. If a billing account is wrong (a second ID for the same client), merge it on the '" + cfg.SHEETS.MERGES + "' tab so the history lands on one account."],
@@ -3193,6 +3210,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_mergeLogoRule_: FY27_mergeLogoRule_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }

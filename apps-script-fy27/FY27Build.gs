@@ -1563,6 +1563,11 @@ function FY27_writeBridgeData_(ss, result, rawHistory) {
   sh.getRange(1, 1, out.length, FY27_BD_HEADER.length).setValues(out);
   FY27_mark_("Bridge Data: write values");
   sh.getRange(1, 1, 1, FY27_BD_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
+  // beside the data (columns S:T): the logos that consolidated into each main account, from the Account Merges tab. The dashboard's Retained logos tile reads it.
+  const cons = (result.stats && result.stats.logoConsolidations) || [];
+  const consGrid = [["Main account", "Logos consolidated into it"]].concat(cons.map(function (c) { return [c.account, c.count]; }));
+  sh.getRange(1, 19, consGrid.length, 2).setValues(consGrid);
+  sh.getRange(1, 19, 1, 2).setFontWeight("bold").setBackground("#E7EDF6");
   sh.setFrozenRows(1);
   sh.getRange(2, 1, Math.max(out.length - 1, 1), 1).setNumberFormat("mmm-yy");
   sh.getRange(2, 4, Math.max(out.length - 1, 1), 1).setNumberFormat("$#,##0");
@@ -1815,6 +1820,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   const sumAll = function (extra) { return "SUMIFS(" + BD + "$D:$D," + crit(extra) + ")"; };
   const newSales = function () { return sumAll(BD + "$I:$I,\"New Logo\"") + "+" + sumAll(BD + "$I:$I,\"Cross Sell\""); };
 
+  // retained logos: accounts with a baseline in the period (and product group / CSM picked) that are not fully lost
+  const retainedList = "UNIQUE(FILTER(" + BD + "$G$2:$G," + BD + "$C$2:$C=\"Baseline\"," + BD + "$D$2:$D>0," + BD + "$P$2:$P<>\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))";
   // KPIs (row 5 labels, row 6 values, row 7 notes)
   const kpi = [["A", "Baseline", "=B11", "$#,##0", "2026 bookings that renew in the period"],
     ["C", "Weighted forecast", "=B" + (11 + steps.length - 1) + "+SUMIFS(" + BD + "$D:$D," + BD + "$C:$C,\"Risk weighting\"," + critRaw() + ")", "$#,##0", "after risk weighting (always)"],
@@ -1825,6 +1832,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     ["K", "Lost logos (whole accounts)", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$P$2:$P=\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", "nothing left to forecast for the account"],
     ["O", "Pending contract accounts", "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$" + pcl.O + "$2:$" + pcl.O + "," + PC + "$" + pcl.E + "$2:$" + pcl.E + ">=$S$3," + PC + "$" + pcl.E + "$2:$" + pcl.E + "<=$S$4,(($E$3=\"All\")+(" + PC + "$" + pcl.C + "$2:$" + pcl.C + "=$E$3))>0,(($H$3=\"All\")+(" + PC + "$" + pcl.A + "$2:$" + pcl.A + "=$H$3))>0))),0)", "#,##0", ""],
     ["Q", "Pending contracts, full value", "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcCrit + ")", "$#,##0", ""],
+    ["L", "Retained logos", "=IFERROR(ROWS(" + retainedList + ")&\" (\"&SUMPRODUCT(SUMIF(" + BD + "$S$2:$S," + retainedList + "," + BD + "$T$2:$T))&\")\",\"0 (0)\")", "General", "(n) = logos consolidated into them"],
     ["M", "Accounts with a lost product line", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
   // rows 5 (label), 6 (value), 7 (note) of columns A..M, written as one block each instead of cell by cell
   const kRow5 = [], kRow6 = [], kRow7 = [];
@@ -2268,7 +2276,7 @@ function FY27_writePriorLossCheck_(ss, lossRows, lines) {
 
 /* ---------------- Account Merges tab ---------------- */
 
-const FY27_MERGE_HEADER = ["From ID", "Into ID", "Comment", "Status"];
+const FY27_MERGE_HEADER = ["From ID", "Into ID", "Comment", "Status", "Count as separate logo?", "Logo count used"];
 
 /**
  * "Count this ID as that account": one row per duplicate. From ID / Into ID can each be a Full ID or a Student Org (Billing) ID.
@@ -2282,14 +2290,19 @@ function FY27_ensureMergeSheet_() {
   if (!FY27_MERGE_HEADER.every(function (h, i) { return cur[i] === h; })) sh.getRange(1, 1, 1, FY27_MERGE_HEADER.length).setValues([FY27_MERGE_HEADER]);
   sh.getRange(1, 1, 1, FY27_MERGE_HEADER.length).setFontWeight("bold").setBackground("#FFF2CC");
   sh.setFrozenRows(1);
-  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 300); sh.setColumnWidth(4, 360);
+  sh.setColumnWidth(1, 190); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 300); sh.setColumnWidth(4, 360); sh.setColumnWidth(5, 150); sh.setColumnWidth(6, 420);
+  sh.getRange(1, 5).setBackground("#FFD966");
+  sh.getRange(1, 6).setBackground("#E7EDF6");
+  sh.getRange(2, 5, 1000, 1).setBackground("#FFF2CC").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).setAllowInvalid(false).build());
+  sh.getRange(1, 5).setNote("Does the merged-away ID count as a logo that consolidated into the main account (shown in parentheses on the dashboard's Retained logos tile)? Leave blank for the automatic rule: an ID in the AXXXXXX form is admissions dollars that stay with the account (No), any other ID was its own account (Yes). Pick Yes or No to override. Only the tab owner should change this: it affects logo counts used for compensation.");
+  sh.getRange(1, 6).setNote("What the last refresh used for this row, and why. Calculated; do not type here.");
   sh.getRange(1, 1).setNote("The duplicate ID (the extra Billing ID / Full ID). Copy it from the Tableau or CSM Forecast tab.");
   sh.getRange(1, 2).setNote("The account it should be counted as (the main one). Its name, CSM and rating are used for every row of the From ID.");
   return sh;
 }
 
 function FY27_writeMergeStatus_(sh, results) {
-  (results || []).forEach(function (r) { if (r.row) sh.getRange(r.row, 4).setValue(r.status); });
+  (results || []).forEach(function (r) { if (r.row) { sh.getRange(r.row, 4).setValue(r.status); sh.getRange(r.row, 6).setValue(r.logo || ""); } });
 }
 
 /* ---------------- Read Me tab ---------------- */

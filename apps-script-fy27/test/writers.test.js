@@ -134,8 +134,10 @@ assert.ok(ihpSh.writes.length >= 1, "iHP tab header written on first creation");
   assert.strictEqual(rowsIn[1]["Account Link"], undefined);
 }
 const mg = api.FY27_ensureMergeSheet_();
-api.FY27_writeMergeStatus_(mg, [{ row: 2, status: "Applied: 3 rows now count as X" }]);
+api.FY27_writeMergeStatus_(mg, [{ row: 2, status: "Applied: 3 rows now count as X", logo: "Not a separate logo (an A-ID: admissions dollars that stay with the account)" }]);
 assert.strictEqual(mg.cells["2,4"], "Applied: 3 rows now count as X");
+assert.ok(/A-ID/.test(mg.cells["2,6"]), "what the logo count used is shown beside the status");
+assert.ok(mg.grids.some((g) => g.vals[0] && g.vals[0][4] === "Count as separate logo?" && g.vals[0][5] === "Logo count used"), "the Account Merges tab has the logo columns");
 api.FY27_ensureReadMe_();
 api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
 // adjustment lines are split off the CSM tab and listed on their own read-only tab
@@ -581,6 +583,16 @@ assert.strictEqual(ovWrites.length, 0);
   assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].writes.length >= 1 && sheets[CFG.SHEETS.DASH_HISTORY].writes.length >= 1, "bridge data and history tabs written");
   assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].grids.some((g) => g.vals[0] && g.vals[0].indexOf("Product") === 16), "Bridge Data has a Product column (Q), where the Retention by Group drill-down reads it");
   const d = sheets[CFG.SHEETS.DASHBOARD];
+  const bdS = sheets[CFG.SHEETS.BRIDGE_DATA];
+  assert.ok(bdS.grids.some((g) => g.c === 19 && g.vals[0][0] === "Main account" && g.vals[0][1] === "Logos consolidated into it"), "the consolidated-logo table sits beside the Bridge Data");
+  const resL = Object.assign({}, res, { stats: Object.assign({}, res.stats, { logoConsolidations: [{ account: "Cuesta College RN", count: 2 }] }) });
+  const ch0 = d.charts, rc0 = d.rangeCalls, fl0 = (d.formulaLog || []).length;
+  api.FY27_writeDashboard_(ss, resL, [{ "Crosstab Level 2": "NURSING COURSE", "Transaction Date Group": "Mar-26", "Metric value Sales": "1000" }]);
+  assert.ok(sheets[CFG.SHEETS.BRIDGE_DATA].grids.some((g) => g.c === 19 && g.vals.length === 2 && g.vals[1][0] === "Cuesta College RN" && g.vals[1][1] === 2), "its rows come from the merges");
+  d.charts = ch0; d.rangeCalls = rc0; d.formulaLog.length = fl0;
+  const kv = (d.grids.find((g) => g.r === 5) || { vals: [[]] }).vals;
+  assert.strictEqual(kv[0][11], "Retained logos", "tile label in L5");
+  assert.ok(/ROWS\(UNIQUE\(FILTER\('Bridge Data'!\$G\$2:\$G,'Bridge Data'!\$C\$2:\$C="Baseline"/.test(kv[1][11]) && /SUMIF\('Bridge Data'!\$S\$2:\$S,/.test(kv[1][11]) && /P\$2:\$P<>"Yes"/.test(kv[1][11]), "tile counts baseline accounts that are not fully lost, plus the consolidated logos: " + kv[1][11]);
   assert.strictEqual(d.charts, 2, "waterfall and trend charts inserted");
   const fx = (d.formulaLog || []).map((x) => x[2]).join("\n");
   assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D/.test(fx), "bridge amounts are SUMIFS over Bridge Data");

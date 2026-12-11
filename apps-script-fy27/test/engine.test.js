@@ -2236,4 +2236,22 @@ function test82() {
   assert.strictEqual(rr[0].mailbox, "Med"); assert.ok(rr[0].flags.some((f) => /Nursing and Med|Med and Nursing/.test(f) && /Med inbox/.test(f)), rr[0].flags.join("|"));
 }
 
+
+// logo counts on merges: an A-ID is admissions dollars (not a logo); another account merged in is a logo that consolidated; the tab can override
+(function () {
+  const R = E.FY27_mergeLogoRule_;
+  assert.strictEqual(R("A180110", "").count, false); assert.ok(/A-ID/.test(R("A180110", "").reason));
+  assert.strictEqual(R("0014u000025P6CdAAK", "").count, true);
+  assert.strictEqual(R("001PY00001kBBqMYAW", "").count, true, "an 001 ID is its own account unless the tab says otherwise");
+  assert.strictEqual(R("A180110", "Yes").count, true); assert.strictEqual(R("0014u000025P6CdAAK", "No").count, false, "the typed Yes / No wins");
+  const MAIN = "0014u000025MAINAA", MAINORG = "0013b00001MAINORG";
+  const mk = (full, org, name, amt) => tab({ "FULL ID": full, "Billing ID": org, "Account Name": name, "Client Success Manager": "Pat", "Rating": "Green", "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027", "Baseline Amount - Tableau": String(amt) });
+  const rows = [mk(MAIN, MAINORG, "Cuesta College RN", 1000), mk("0014u000025PNPNAAA", "0013b00001PNORG", "Cuesta College PN", 500), mk("0014u000025ADMAAAA", "A111111", "Cuesta admissions", 200), mk("0014u000025ADM2AAA", "A222222", "Cuesta admissions 2", 100)];
+  const res = E.FY27_buildForecast({ tableau: rows, otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23),
+    merges: [{ "From ID": "0014u000025PNPNAAA", "Into ID": MAIN, __row: 2 }, { "From ID": "A111111", "Into ID": MAIN, __row: 3 }, { "From ID": "A222222", "Into ID": MAIN, "Count as separate logo?": "Yes", __row: 4 }, { "From ID": "NOPE", "Into ID": MAIN, __row: 5 }] }, CFG);
+  assert.deepStrictEqual(res.stats.logoConsolidations, [{ account: "Cuesta College RN", count: 2 }], "the PN account and the Yes override count; the A-ID and the not-found row do not");
+  const st = res.stats.mergeResults;
+  assert.ok(/own account/.test(st[0].logo) && /A-ID/.test(st[1].logo) && /set on the tab/.test(st[2].logo) && st[3].logo === "", st.map((x) => x.logo).join(" / "));
+})();
+
 console.log("all engine tests passed");
