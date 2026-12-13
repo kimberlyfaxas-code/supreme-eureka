@@ -114,6 +114,10 @@ api.FY27_writeReview_(ss, res, retention);
     const titleRow = Object.keys(r2.cells).map((k) => k.split(",").map(Number)).filter(([r, c]) => c === 1 && /^Products, rolled up/.test(r2.cells[r + ",1"])).map(([r]) => r)[0];
     const first = titleRow + 3;                       // group title row; then main (first + 1), its 2 products, the PANCE line, the total
     const g = (row, col) => fl[row + "," + col];
+    assert.ok(Object.keys(fl).every((k) => fl[k] === "" || String(fl[k])[0] === "="), "setFormulas only gets formulas: a product name written there would be read as a formula (#ERROR!)");
+    assert.strictEqual(r2.cells[(first + 1) + ",1"], undefined, "(names are written as values, in a block)");
+    assert.ok(r2.grids.some((x) => x.c === 1 && x.vals.some((v) => v[0] === "USMLE Step 1") && x.vals.some((v) => v[0] === "Step 1 Qbank - 6 month")), "the product names are written as plain values");
+    assert.ok(r2.grids.some((x) => x.c === 16 && x.vals.some((v) => v[0] === "MED COURSE" && v[1] === "USMLE Step 1" && v[2] === "Step 1 Qbank - 6 month")), "the helper text (group, main, product) is plain values");
     assert.strictEqual(g(first + 1, 4), "=SUM(D" + (first + 2) + ":D" + (first + 3) + ")", "the main product adds its products");
     assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D,.*\$C:\$C,"Baseline"/.test(g(first + 2, 4)), "a product line reads Bridge Data");
     assert.ok(/\$R:\$R,\$Q\d+,'Bridge Data'!\$Q:\$Q,\$R\d+/.test(g(first + 4, 4)), "a main product that is a single product reads its own lines");

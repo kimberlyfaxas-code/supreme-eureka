@@ -5912,8 +5912,11 @@ function FY27_writeRetentionGroups_(ss, retention, result) {
     pvBlock.push(row); helpBlock.push(help);
   });
   if (plan.length) {
-    sh.getRange(dFirst, 1, plan.length, 9).setFormulas(pvBlock);
-    sh.getRange(dFirst, 16, plan.length, 6).setFormulas(helpBlock);
+    // names and the helper text go in as values (setFormulas would read "NCLEX RN - Prep Select" as a formula); only the "=..." cells are formulas
+    sh.getRange(dFirst, 1, plan.length, 1).setValues(pvBlock.map(function (r) { return [r[0]]; }));
+    sh.getRange(dFirst, 2, plan.length, 8).setFormulas(pvBlock.map(function (r) { return r.slice(1); }));
+    sh.getRange(dFirst, 16, plan.length, 3).setValues(helpBlock.map(function (r) { return r.slice(0, 3); }));
+    sh.getRange(dFirst, 19, plan.length, 3).setFormulas(helpBlock.map(function (r) { return r.slice(3); }));
     sh.hideColumns(16, 6);
     pvBold.forEach(function (b) { sh.getRange(b[0], 1, 1, b[1]).setFontWeight("bold").setBackground(b[2]); });
     pvGroupRows.forEach(function (g) { try { sh.getRange(g[0], 1, g[1], 1).shiftRowGroupDepth(1); } catch (e) { /* groups are a convenience */ } });
