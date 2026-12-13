@@ -5538,7 +5538,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
     ["K", "Lost logos (whole accounts)", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$P$2:$P=\"Yes\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", "nothing left to forecast for the account"],
     ["O", "Pending contract accounts", "=IFERROR(ROWS(UNIQUE(FILTER(" + PC + "$" + pcl.O + "$2:$" + pcl.O + "," + PC + "$" + pcl.E + "$2:$" + pcl.E + ">=$S$3," + PC + "$" + pcl.E + "$2:$" + pcl.E + "<=$S$4,(($E$3=\"All\")+(" + PC + "$" + pcl.C + "$2:$" + pcl.C + "=$E$3))>0,(($H$3=\"All\")+(" + PC + "$" + pcl.A + "$2:$" + pcl.A + "=$H$3))>0))),0)", "#,##0", ""],
     ["Q", "Pending contracts, full value", "=SUMIFS(" + PC + "$" + pcl.I + ":$" + pcl.I + "," + pcCrit + ")", "$#,##0", ""],
-    ["L", "Retained logos", "=IFERROR(ROWS(" + retainedList + ")&\" (\"&SUMPRODUCT(SUMIF(" + BD + "$S$2:$S," + retainedList + "," + BD + "$T$2:$T))&\")\",\"0 (0)\")", "General", "(n) = logos consolidated into them"],
+    ["L", "Unique logos retained", "=IFERROR(ROWS(" + retainedList + ")+SUMPRODUCT(SUMIF(" + BD + "$S$2:$S," + retainedList + "," + BD + "$T$2:$T)),0)", "#,##0",
+      "=IFERROR(ROWS(" + retainedList + ")&\" consolidated accounts\"&CHAR(10)&\"+ \"&SUMPRODUCT(SUMIF(" + BD + "$S$2:$S," + retainedList + "," + BD + "$T$2:$T))&\" account merges\",\"\")"],
     ["M", "Accounts with a lost product line", "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$G$2:$G,"+ BD + "$C$2:$C=\"Lost logos\"," + BD + "$A$2:$A>=$S$3," + BD + "$A$2:$A<=$S$4,(($E$3=\"All\")+(" + BD + "$E$2:$E=$E$3))>0,(($H$3=\"All\")+(" + BD + "$F$2:$F=$H$3))>0))),0)", "#,##0", ""]];
   // rows 5 (label), 6 (value), 7 (note) of columns A..M, written as one block each instead of cell by cell
   const kRow5 = [], kRow6 = [], kRow7 = [];
@@ -5555,7 +5556,8 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
   sh.getRange("A5:Q7").setValues([kRow5, kRow6, kRow7]);
   sh.getRange("A5:Q5").setFontColor("#666666").setFontSize(9);
   sh.getRange("A6:Q6").setFontSize(16).setFontWeight("bold");
-  sh.getRange("A7:Q7").setFontColor("#888888").setFontSize(8);
+  sh.getRange("A7:Q7").setFontColor("#888888").setFontSize(8).setWrap(true).setVerticalAlignment("top");
+  try { sh.setRowHeight(7, 34); } catch (e) { /* default height */ }                       // two lines of notes (Unique logos retained: "421 consolidated accounts / + 28 account merges")
   FY27_applyFormats_(sh, kFmt);
 
   // bridge table
