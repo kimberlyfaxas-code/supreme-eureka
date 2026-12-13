@@ -325,17 +325,18 @@ function FY27_creditFor_(ev, acct, group, month, cfg) {
 const FY27_BRIDGE_STEPS = ["Baseline", "Lost logos", "Booked early (prior year)", "Not expected this term", "Not on active iHP list", "Moved out (timing)", "Moved in (timing)",
   "Price / volume variance", "New sales", "Expansion (existing clients)", "Manual adds", "Carried in from prior year", "Risk weighting"];
 
-function FY27_bridgeItems_(lines, ihpItems, cfg) {
+function FY27_bridgeItems_(lines, ihpItems, cfg, rollups) {
   const items = [];
   const base = function (L, month, step, amount, tied) {
     if (!amount || Math.abs(amount) < 0.005) return;
     if (!month) return;
-    items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, product: L.productName || "", csm: L.csm || "(none)", account: L.accountName,
+    const pn = FY27_str_(L.productName).split("; ")[0];             // a combined line names every product; the pieces below carry their own, a changed line falls back to the first
+    items.push({ month: month, step: step, amount: FY27_round2_(amount), tied: tied ? "Yes" : "No", group: L.productGroup, product: pn, main: FY27_mainProduct_(cfg, L.productGroup, pn, rollups), csm: L.csm || "(none)", account: L.accountName,
       fullId: L.fullId, credit: L.credit || "", category: L.expectation, rating: L.rating, reason: L.reason, key: L.key, source: L.forecastSource });
   };
   // one underlying piece: baseline P in its slot month, forecast F (weighted W) in month fm
-  const piece = function (L, fm, slot, P, F, W, category, reason, credit, isManual, source, tiedPiece) {
-    const meta = { productGroup: L.productGroup, productName: L.productName, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
+  const piece = function (L, fm, slot, P, F, W, category, reason, credit, isManual, source, tiedPiece, prod) {
+    const meta = { productGroup: L.productGroup, productName: prod, csm: L.csm, accountName: L.accountName, fullId: L.fullId, credit: credit, expectation: category, rating: L.rating, reason: reason, key: L.key, forecastSource: source };
     if (P) base(meta, slot, "Baseline", P, true);
     if (tiedPiece) {
       if (category === "Not Expected" && F === 0) {
@@ -359,7 +360,7 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
     if (unchanged) {
       L.bridgeParts.forEach(function (p) {
         const tiedPiece = p.base !== 0 || (p.baseRow !== "" && p.segment !== "Additional predicted cohort" && !p.isManual && p.source !== cfg.SOURCES.CARRY);
-        piece(L, fm, p.slot, p.base, p.F, p.W, p.category, p.reason, p.credit, p.isManual, p.source, tiedPiece);
+        piece(L, fm, p.slot, p.base, p.F, p.W, p.category, p.reason, p.credit, p.isManual, p.source, tiedPiece, p.product);
       });
       return;
     }
@@ -402,6 +403,91 @@ function FY27_bridgeItems_(lines, ihpItems, cfg) {
     x.acctLost = lostAccts[k] && (acctForecast[k] || 0) < 0.005 ? "Yes" : "No";
   });
   return items;
+}
+
+
+/* ---------------- product roll-up: the main product an individual product sits under ---------------- */
+
+/** The Product Rollup tab's typed overrides as a lookup: rows [{ "Product Group", "Product (as in the data)", "Your roll-up (type to override)" }] -> { "group|product" (lower case): main }. */
+function FY27_rollupMap_(rows) {
+  const m = {};
+  (rows || []).forEach(function (r) {
+    const to = FY27_str_(r["Your roll-up (type to override)"]);
+    if (to !== "") m[FY27_str_(r["Product Group"]).toLowerCase() + "|" + FY27_str_(r["Product (as in the data)"]).toLowerCase()] = to;
+  });
+  return m;
+}
+
+/** "NCLEX PN Deluxe 4 Month" -> "NCLEX PN Deluxe"; "Nursing Initial Billing (12 Month)" -> "Nursing Initial Billing"; "Step 1 Qbank - 6 month" -> "Step 1 Qbank". A name that is only a length stays as it is. */
+function FY27_stripLength_(name) {
+  const n = FY27_str_(name);
+  const t = n.replace(/\s*[-–,]?\s*\(?\s*\d+\s*(?:months?|mos?\.?|weeks?|wks?|years?|yrs?)\s*\)?(?:\s+SP)?\s*$/i, "").replace(/\s*[-–]\s*$/, "").trim();
+  return t || n;
+}
+
+/** The main product of one individual product: the tab override, else the first config rule that matches (by product group and name), else the name without its length. "" name -> "(no product)". */
+function FY27_mainProduct_(cfg, group, name, overrides) {
+  const n = FY27_str_(name);
+  if (!n) return "(no product)";
+  const g = FY27_str_(group).toUpperCase();
+  const ov = overrides && overrides[g.toLowerCase() + "|" + n.toLowerCase()];
+  if (ov) return ov;
+  const ov2 = overrides && overrides[FY27_str_(group).toLowerCase() + "|" + n.toLowerCase()];
+  if (ov2) return ov2;
+  const rules = (cfg && cfg.PRODUCT_ROLLUP) || [];
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (r.group && g.indexOf(String(r.group).toUpperCase()) < 0) continue;
+    const m = new RegExp(r.match, "i").exec(n);
+    if (m) return String(r.main).replace(/\$(\d)/g, function (a, k) { return m[+k] || ""; });
+  }
+  return FY27_stripLength_(n);
+}
+
+/**
+ * The product table: for each product group, its main products (biggest first) with the individual products under each (biggest first), from the Bridge Data items,
+ * plus every (group, product, automatic main) seen for the Product Rollup tab. Size = the item amounts added up (baseline + every step = weighted forecast).
+ */
+function FY27_productRollup_(items, cfg) {
+  const byG = {}, seen = {};
+  (items || []).forEach(function (x) {
+    const g = FY27_str_(x.group), p = FY27_str_(x.product), main = x.main || FY27_mainProduct_(cfg, g, p, null);
+    const G = byG[g] || (byG[g] = {});
+    const M = G[main] || (G[main] = { main: main, size: 0, kids: {} });
+    const k = p || "(no product)";
+    M.size += Number(x.amount) || 0;
+    M.kids[k] = (M.kids[k] || 0) + (Number(x.amount) || 0);
+    if (p) seen[g + "|" + p] = { group: g, product: p, auto: FY27_mainProduct_(cfg, g, p, null) };
+  });
+  const groups = {};
+  Object.keys(byG).forEach(function (g) {
+    groups[g] = Object.keys(byG[g]).map(function (m) { return byG[g][m]; }).sort(function (a, b) { return (b.size - a.size) || (a.main < b.main ? -1 : a.main > b.main ? 1 : 0); }).map(function (M) {
+      return { main: M.main, size: FY27_round2_(M.size), children: Object.keys(M.kids).sort(function (a, b) { return (M.kids[b] - M.kids[a]) || (a < b ? -1 : a > b ? 1 : 0); }).map(function (k) { return { product: k, size: FY27_round2_(M.kids[k]) }; }) };
+    });
+  });
+  const names = Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return (a.group < b.group ? -1 : a.group > b.group ? 1 : 0) || (a.product < b.product ? -1 : a.product > b.product ? 1 : 0); });
+  return { groups: groups, names: names };
+}
+
+/**
+ * Who is on each product, from the Bridge Data items: one row per month, account and individual product, as { month, kind, account, main, group, csm, product }.
+ * kind "Baseline" = it had a baseline there (last year's booking); kind "Forecast" = the full forecast there is above zero (every step but risk weighting, which adds up to the full value).
+ */
+function FY27_productClients_(items) {
+  const acc = {};
+  (items || []).forEach(function (x) {
+    const k = [x.month, x.account, x.group, x.product].join("|");
+    const a = acc[k] || (acc[k] = { month: x.month, account: x.account, group: x.group, main: x.main, csm: x.csm, product: x.product, base: 0, full: 0 });
+    if (x.step === "Baseline") a.base += Number(x.amount) || 0;
+    if (x.step !== "Risk weighting") a.full += Number(x.amount) || 0;
+  });
+  const out = [];
+  Object.keys(acc).forEach(function (k) {
+    const a = acc[k];
+    if (a.base > 0.005) out.push({ month: a.month, kind: "Baseline", account: a.account, main: a.main, group: a.group, csm: a.csm, product: a.product });
+    if (a.full > 0.005) out.push({ month: a.month, kind: "Forecast", account: a.account, main: a.main, group: a.group, csm: a.csm, product: a.product });
+  });
+  return out;
 }
 
 /** Actual bookings by month and product group from the raw Tableau crosstab (for the trend charts). */
@@ -2070,11 +2156,14 @@ function FY27_buildForecast(input, cfg) {
     return s.join(" | ");
   };
 
+  const bridgeItems = FY27_bridgeItems_(lines, ihpIgnored.items, cfg, FY27_rollupMap_(input.rollups));
   return {
     lines: lines,
     detail: detail,
     review: review,
-    bridge: FY27_bridgeItems_(lines, ihpIgnored.items, cfg),
+    bridge: bridgeItems,
+    productRollup: FY27_productRollup_(bridgeItems, cfg),
+    productClients: FY27_productClients_(bridgeItems),
     otcRows: otcAllRaw.filter(function (o) { return FY27_yearOf_(o.month) === year; }).map(function (o) {
       return { key: o.key, account: o.accountName || (sfById[o.fullId] && sfById[o.fullId]["Account Name"]) || o.fullId, fullId: o.fullId, group: o.group, productName: o.productName, cohortName: o.cohortName,
         cohortCode: o.cohortCode, month: o.month, status: o.status, booked: o.booked, students: o.estStudents, price: o.price, total: o.total, contractEnd: o.contractEnd, orderId: o.orderId,
@@ -2357,7 +2446,7 @@ function FY27_mergeLines_(parts, makeLine) {
   // what each underlying line contributed, so the bridge and the lost-logo count can see a partial loss inside a combined line (e.g. one Med product lost, another kept)
   L.bridgeParts = parts.map(function (p) {
     return { slot: p.slotMonth || p.forecastMonth, base: Number(p.baselineAmount) || 0, F: Number(p.forecastAmount) || 0, W: Number(p.weightedAmount) || 0, category: p.expectation, reason: p.reason,
-      credit: p.credit, isManual: !!p.isManual, source: p.forecastSource, baseRow: p.baseRow, segment: p.segment };
+      credit: p.credit, isManual: !!p.isManual, source: p.forecastSource, baseRow: p.baseRow, segment: p.segment, product: p.productName };
   });
   L.catParts = partsBy("expectation", "(none)");
   L.segParts = partsBy("segment", "(cohort-backed or Tableau line)");
@@ -3162,6 +3251,9 @@ function FY27_readmeLines_(cfg) {
     ["The tab '" + cfg.SHEETS.OTC_REVIEW + "' lists every OTC cohort for the forecast year. In the yellow OTC Tag column pick an 'exclude' tag for bad OTC data (duplicate, test order, not a real cohort): the row is removed from the forecast, the matching and the booking history at the next refresh, but stays on the tab with its tag and comment. 'Checked - correct' is a note. Saved as you type; clear the cell to undo."],
     ["The tab '" + cfg.SHEETS.BASELINE_REVIEW + "' lists every baseline row (Tableau and Adjustments). In the yellow Baseline Tag column pick: a data error / duplicate (removed from the baseline and from retention), a one-time fee (stays in the baseline but is never forecast), or 'Checked - correct' (a note). Saved as you type, applied at the next refresh; clear the cell to undo. Removed rows stay on the list, greyed out."],
     [""],
+    ["PRODUCT TABLE (Retention by Group, bottom)"],
+    ["Main products with their individual products (lengths, billing versions) under them: click the + to open one. Clients = distinct accounts on the product. A name that rolls up under the wrong main product can be fixed on the '" + cfg.SHEETS.PRODUCT_ROLLUP + "' tab (yellow column)."],
+    [""],
     ["SAME ACCOUNT, TWO IDs (e.g. a separate Billing ID created just for one booking)"],
     ["Add a row on the '" + cfg.SHEETS.MERGES + "' tab: From ID = the duplicate, Into ID = the main account (either can be a Full ID or Student Org ID). After the next refresh both count as one account. The Status column confirms."],
     ["Logo counts: the dashboard's 'Retained logos' tile shows the retained count and, in parentheses, how many separate logos were consolidated into those accounts (for example a PN account merged into its RN account). Column E 'Count as separate logo?' on that tab decides it for each row: leave it blank for the automatic rule (an ID in the AXXXXXX form is admissions dollars that stay with the account, so it is not a logo; any other ID counts), or type Yes / No to override. Column F shows what was used."],
@@ -3210,6 +3302,6 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
     FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
-    FY27_upsertOverride_: FY27_upsertOverride_, FY27_mergeLogoRule_: FY27_mergeLogoRule_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
+    FY27_upsertOverride_: FY27_upsertOverride_, FY27_mainProduct_: FY27_mainProduct_, FY27_stripLength_: FY27_stripLength_, FY27_rollupMap_: FY27_rollupMap_, FY27_productRollup_: FY27_productRollup_, FY27_productClients_: FY27_productClients_, FY27_mergeLogoRule_: FY27_mergeLogoRule_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_
   };
 }

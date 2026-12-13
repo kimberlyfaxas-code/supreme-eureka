@@ -19,6 +19,7 @@ const FY27_CFG = {
     OUTREACH_HOLDS: "Outreach Holds",       // the store behind the Hold box: one row per client a CSM keeps out of the auto-send
     OUTREACH_CONTACTS: "Outreach Contacts", // paste: the roster contact per account (Full ID, name, email) from a Salesforce report
     OUTREACH_LOG: "Outreach Log",           // append-only: each batch marked as sent
+    PRODUCT_ROLLUP: "Product Rollup",       // every product name in the data, the main product it rolls up under, and a column to type your own
     ROSTER_EMAIL_TEMPLATES: "Roster Email Templates", // the wording, From address and roster link for the Nursing and Med inboxes
     SALESLOFT_EXPORT: "Salesloft Export",   // the file to import into Salesloft (one line per Ready client)
     CHANGE_LOG: "Change Log",          // append-only: who changed what on a CSM / review tab, when, from and to, with their comment
@@ -97,6 +98,34 @@ const FY27_CFG = {
     { group: "NURS", family: "RN", from: ["Total Prep"], to: "NCLEX RN - Total Prep" },
     { group: "NURS", family: "RN", from: ["Testing Select"], to: "RN Testing Select" },
     { group: "NURS", family: "PN", from: ["PN PrepSelect"], to: "PN Prep Select" }      // a spelling variant on OTC cohorts of the NCLEX PN program
+  ],
+  // Main product each individual product rolls up under on the "Retention by Group" product table (the individual products, e.g. one per length, sit under it).
+  // Ordered rules, first match wins: group = part of the product group's name; match = regular expression (any case) on the product's display name; main = the roll-up name ($1 = first bracket of the match).
+  // A name no rule matches loses its length ("... 6 Month", "(12 Month)") and rolls up under what is left. The "Product Rollup" tab lets you override any name without touching this file.
+  PRODUCT_ROLLUP: [
+    { group: "NURS", match: "admission|lpn-rn|cohort application", main: "Admissions" },
+    { group: "NURS", match: "single test.*\\bpn\\b|\\bpn\\b.*single test", main: "Single Test PN" },
+    { group: "NURS", match: "single test.*\\brn\\b|\\brn\\b.*single test", main: "Single Test RN" },
+    { group: "NURS", match: "single test", main: "Single Test" },
+    { group: "NURS", match: "^pn curriculum plus|\\bpn\\b.*curriculum plus", main: "NCLEX PN - PN Curriculum Plus" },
+    { group: "NURS", match: "curriculum plus.*international", main: "NCLEX RN - Curriculum Plus International" },
+    { group: "NURS", match: "curriculum plus", main: "NCLEX RN - Curriculum Plus" },
+    { group: "NURS", match: "\\bpn\\b.*prep ?select", main: "NCLEX PN - PN Prep Select" },
+    { group: "NURS", match: "prep select", main: "NCLEX RN - Prep Select" },
+    { group: "NURS", match: "total prep", main: "NCLEX RN - Total Prep" },
+    { group: "NURS", match: "testing select", main: "NCLEX RN - Testing Select" },
+    { group: "NURS", match: "question select", main: "NCLEX RN - Question Select" },
+    { group: "NURS", match: "integrated coaching|^klic$", main: "NCLEX-RN Kaplan Learning Integrated Coaching" },
+    { group: "IHUMAN", match: "set up fee", main: "iHP Set Up Fee" },
+    { group: "IHUMAN", match: "\\bune\\b", main: "UNE iHP" },
+    { group: "IHUMAN", match: "grad", main: "GN iHP" },
+    { group: "MED", match: "comlex.*level\\s*([123])", main: "COMLEX Level $1" },
+    { group: "MED", match: "step\\s*([123])", main: "USMLE Step $1" },
+    { group: "MED", match: "pance|\\bpa\\b", main: "PANCE" },
+    { group: "MED", match: "nbde|inbde", main: "INBDE" },
+    { group: "ALLIED", match: "pance|\\bpa\\b", main: "PANCE" },
+    { group: "ALLIED", match: "nbde|inbde", main: "INBDE" },
+    { group: "MED", match: "nremt", main: "NREMT" }
   ],
   DORMANT_PROGRAM_ACTION: "zero",
   DORMANT_PROGRAM_WEIGHT: 0.25,   // placeholder, not yet calibrated: the backtest compares baseline lines, not OTC-only cohorts

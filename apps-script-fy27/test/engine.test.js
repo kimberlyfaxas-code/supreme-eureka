@@ -2254,4 +2254,42 @@ function test82() {
   assert.ok(/own account/.test(st[0].logo) && /A-ID/.test(st[1].logo) && /set on the tab/.test(st[2].logo) && st[3].logo === "", st.map((x) => x.logo).join(" / "));
 })();
 
+
+// product roll-up: the main product an individual product sits under (names as they are in the live data)
+(function () {
+  const M = (g, n, ov) => E.FY27_mainProduct_(CFG, g, n, ov);
+  const nur = "NURSING COURSE", med = "MED COURSE";
+  const cases = [[nur, "NCLEX RN - Curriculum Plus", "NCLEX RN - Curriculum Plus"], [nur, "PN Curriculum Plus", "NCLEX PN - PN Curriculum Plus"], [nur, "NCLEX RN Prep Select", "NCLEX RN - Prep Select"],
+    [nur, "PN Prep Select", "NCLEX PN - PN Prep Select"], [nur, "NCLEX RN - Curriculum Plus - International", "NCLEX RN - Curriculum Plus International"], [nur, "RN Testing Select", "NCLEX RN - Testing Select"],
+    [nur, "NCLEX RN - Total Prep", "NCLEX RN - Total Prep"], [nur, "NCLEX RN Question Select", "NCLEX RN - Question Select"], [nur, "Fall 2026 Admissions", "Admissions"], [nur, "2028 Cohort Application Admissions Exam", "Admissions"],
+    [nur, "Single Test RN", "Single Test RN"], [nur, "Single Test CAT: NCLEX-RN", "Single Test RN"], [nur, "Single Test", "Single Test"],
+    [nur, "NCLEX PN Deluxe 4 Month", "NCLEX PN Deluxe"], [nur, "NCLEX PN Deluxe 18 Month", "NCLEX PN Deluxe"], [nur, "NCLEX RN IT Deluxe 7 Month", "NCLEX RN IT Deluxe"], [nur, "Nursing Initial Billing (12 Month)", "Nursing Initial Billing"],
+    [nur, "NCLEX-RN Prep Live Online - 6 month", "NCLEX-RN Prep Live Online"], [nur, "KLIC", "NCLEX-RN Kaplan Learning Integrated Coaching"],
+    ["IHUMAN", "iHP Grad", "GN iHP"], ["IHUMAN", "IHP Grad Cases", "GN iHP"], ["IHUMAN", "iHP UNE Cases (RN)", "UNE iHP"], ["IHUMAN", "RN Complete w UNE", "UNE iHP"], ["IHUMAN", "iHP Set Up Fee", "iHP Set Up Fee"],
+    [med, "Z - Step 1 Institutional Booking", "USMLE Step 1"], [med, "Step 1 Qbank - 6 month", "USMLE Step 1"], [med, "Step 1 Live Online + Advising - 6 months SP", "USMLE Step 1"], [med, "Step 2 Live Online with On Demand", "USMLE Step 2"],
+    [med, "Z - Step 2 CK Institutional Booking", "USMLE Step 2"], [med, "Z - COMLEX Level 1 Institutional Booking", "COMLEX Level 1"], [med, "Z - COMLEX Level 2 Institutional Booking", "COMLEX Level 2"],
+    [med, "Med Course Initial Billing (12 Month)", "Med Course Initial Billing"], ["ALLIED HEALTH COURSE", "Z - PANCE Institutional Booking", "PANCE"], ["ALLIED HEALTH COURSE", "Z - NBDE Part I Institutional Booking", "INBDE"],
+    ["ALLIED HEALTH COURSE", "Allied Health Initial Billing (12 Month)", "Allied Health Initial Billing"], [nur, "", "(no product)"]];
+  cases.forEach(([g, n, want]) => assert.strictEqual(M(g, n), want, g + " / " + n));
+  assert.strictEqual(M(nur, "KLIC", E.FY27_rollupMap_([{ "Product Group": nur, "Product (as in the data)": "KLIC", "Your roll-up (type to override)": "Coaching" }])), "Coaching", "a typed roll-up wins");
+  assert.strictEqual(E.FY27_stripLength_("12 Month"), "12 Month", "a name that is only a length stays");
+
+  // two products on one billed month: each lands under its own main product, and the pieces add up to the line
+  const MAIN = "0014u000025MAINAA";
+  const mk = (name, grp, amt, id) => tab({ "FULL ID": id || MAIN, "Billing ID": "0013b0000" + name.length + amt, "Account Name": "Acme College", "Client Success Manager": "Pat", "Rating": "Green", "Product Group": grp, "Product Name": name,
+    "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027", "Baseline Amount - Tableau": String(amt) });
+  const res = E.FY27_buildForecast({ tableau: [mk("Step 1 Qbank - 6 month", med, 1000), mk("Step 1 Qbank - 12 month", med, 500), mk("Step 2 Live Online with On Demand", med, 700), mk("Z - PANCE Institutional Booking", "ALLIED HEALTH COURSE", 200),
+    mk("NCLEX RN Prep Select", "NURSING COURSE", 3000, "0014u000025OTHERAA")], otc: [], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+  const baseBy = {}; res.bridge.filter((x) => x.step === "Baseline").forEach((x) => { const k = x.group + "|" + x.main + "|" + x.product; baseBy[k] = (baseBy[k] || 0) + x.amount; });
+  assert.strictEqual(baseBy["MED COURSE|USMLE Step 1|Step 1 Qbank - 6 month"], 1000); assert.strictEqual(baseBy["MED COURSE|USMLE Step 1|Step 1 Qbank - 12 month"], 500);
+  assert.strictEqual(baseBy["MED COURSE|USMLE Step 2|Step 2 Live Online with On Demand"], 700, "the Med lines combine per account and month, yet each product keeps its own main product");
+  const pr = res.productRollup.groups["MED COURSE"];
+  assert.deepStrictEqual(pr.map((m) => m.main), ["USMLE Step 1", "USMLE Step 2"], "biggest main product first");
+  assert.deepStrictEqual(pr[0].children.map((c) => c.product), ["Step 1 Qbank - 6 month", "Step 1 Qbank - 12 month"], "individual products under it, biggest first");
+  assert.ok(res.productRollup.names.some((n) => n.product === "Z - PANCE Institutional Booking" && n.auto === "PANCE"), "the names list feeds the Product Rollup tab");
+  const cl = res.productClients;
+  assert.ok(cl.some((c) => c.kind === "Forecast" && c.main === "USMLE Step 1" && c.account === "Acme College") && cl.some((c) => c.kind === "Baseline" && c.main === "NCLEX RN - Prep Select"), "who is on which product");
+  assert.strictEqual(res.bridge.reduce((t, x) => t + x.amount, 0), res.lines.reduce((t, L) => t + L.weightedAmount, 0), "splitting by product loses nothing");
+})();
+
 console.log("all engine tests passed");

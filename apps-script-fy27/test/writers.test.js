@@ -21,9 +21,9 @@ function makeSheet(name) {
       vals.forEach((row, i) => row.forEach((v, j) => { if (typeof v === "string" && v[0] === "=") (sh.formulaLog = sh.formulaLog || []).push([r + i, c + j, v]); }));
       return this;
     },
-    setNumberFormat() { return this; }, setVerticalAlignment() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
+    setNumberFormat() { return this; }, shiftRowGroupDepth(d) { (sh.rowGroups = sh.rowGroups || []).push([r, nr, d]); return this; }, setVerticalAlignment() { return this; }, setFontWeight() { return this; }, setFontSize() { return this; }, setWrap() { return this; }, setNote() { return this; },
     setBackground() { return this; }, clearDataValidations() { sh.validationsCleared = (sh.validationsCleared || 0) + 1; return this; }, clearNote() { sh.notesCleared = (sh.notesCleared || 0) + 1; return this; }, insertCheckboxes() { return this; }, setDataValidation() { return this; }, clearFormat() { return this; },
-    setValue(v) { sh.cells[r + "," + c] = v; return this; }, setFormula(f) { (sh.formulaLog = sh.formulaLog || []).push([r, c, f]); return this; }, setFontColor() { return this; }, getValue() { return ""; }, setFormulas(f) { sh.formulas = (sh.formulas || []).concat(f); return this; }, clearContent() { return this; },
+    setValue(v) { sh.cells[r + "," + c] = v; return this; }, setFormula(f) { (sh.formulaLog = sh.formulaLog || []).push([r, c, f]); return this; }, setFontColor() { return this; }, getValue() { return ""; }, setFormulas(f) { sh.formulas = (sh.formulas || []).concat(f); f.forEach((row, i) => row.forEach((v, j) => { (sh.fgrid = sh.fgrid || {})[(r + i) + "," + (c + j)] = v; })); return this; }, clearContent() { return this; },
     createFilter() { sh.filterCreated = true; return this; },
     protect() { const p = { setDescription() { return p; }, setWarningOnly() { return p; } }; sh.protections.push(p); return p; },
     getSheet() { return sh; }, getRow() { return r; }, getColumn() { return c; }, getLastRow() { return r + (nr || 1) - 1; }, getLastColumn() { return c + (nc || 1) - 1; },
@@ -54,7 +54,7 @@ const ScriptApp = { getOAuthToken: () => "tok" };
 const GmailApp = { getAliases: () => ["med@example.com"] };
 Utilities.base64EncodeWebSafe = (b) => Buffer.from(b).toString("base64url"); Utilities.base64Encode = (b) => Buffer.from(b).toString("base64"); Utilities.newBlob = (str) => ({ getBytes: () => Buffer.from(str, "utf8") });
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", "UrlFetchApp", "ScriptApp", "GmailApp", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_ensureRollupSheet_, FY27_writeProductRollup_, FY27_pivotPlan_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -85,7 +85,7 @@ api.FY27_writeReview_(ss, res, retention);
   assert.strictEqual(byGroup["NURSING COURSE"].models.length, 5);
   assert.strictEqual(byGroup["MED COURSE"].history.length, 1, "history is filtered to the group");
   assert.ok(byGroup["NURSING COURSE"].team2026 && byGroup["MED COURSE"].team2026 === null);
-  api.FY27_writeRetentionGroups_(ss, { models: retention.models, history: retention.history, team2026: retention.team2026, byGroup });
+  api.FY27_writeRetentionGroups_(ss, { models: retention.models, history: retention.history, team2026: retention.team2026, byGroup }, res);
   assert.ok(sheets[CFG.SHEETS.RETENTION_GROUP].writes.length >= 1, "Retention by Group tab written");
   // forecast period picker (B3) and the by-quarter grids, all formulas over Bridge Data
   const rg = sheets[CFG.SHEETS.RETENTION_GROUP];
@@ -97,16 +97,50 @@ api.FY27_writeReview_(ss, res, retention);
   assert.ok(rgf.filter((f) => /\$N\$3/.test(f) && /\$N\$4/.test(f)).length >= 7 * (CFG.PRODUCT_GROUPS.length + 1), "every cell of the period table follows the picker");
   assert.ok(rgf.filter((f) => /DATE\(\d{4},4,1\)/.test(f) && /DATE\(\d{4},6,1\)/.test(f)).length >= 4 * (CFG.PRODUCT_GROUPS.length + 1), "the grids have a Q2 column (Apr..Jun)");
   assert.ok(rgf.every((f) => !/#REF|undefined|NaN/.test(f)), "no broken pieces in the retention formulas");
-  // product drill-down: the group picker, the product list read from Bridge Data's Product column (Q), and per-product rows that filter on group + product
-  const dPickRow = Object.keys(rg.cells).map((k) => k.split(",").map(Number)).filter(([r, c]) => c === 1 && rg.cells[r + ",1"] === "Product group for the drill-down").map(([r]) => r)[0];
-  assert.ok(dPickRow, "drill-down group picker label");
-  assert.strictEqual(rg.cells[dPickRow + ",2"], CFG.PRODUCT_GROUPS[0], "drill-down starts on the first product group");
-  assert.ok(rgf.some((f) => /^=IFERROR\(ARRAY_CONSTRAIN\(SORT\(UNIQUE\(FILTER\('Bridge Data'!\$Q\$2:\$Q,'Bridge Data'!\$E\$2:\$E=\$B\$\d+,/.test(f)), "product list = distinct products of the picked group from Bridge Data");
-  assert.ok(rgf.filter((f) => /'Bridge Data'!\$E:\$E,\$B\$\d+,'Bridge Data'!\$Q:\$Q,\$A\d+/.test(f) && /\$N\$3/.test(f)).length >= 7 * 30, "30 product rows x 7 measures filter on group + product and follow the period");
+  // product table: main products with their individual products under them, formulas over Bridge Data that follow the period
+  const flat = (x) => (rg.grids || []).reduce((a, g) => a.concat(g.vals.reduce((b, r) => b.concat(r), [])), []).concat(Object.keys(rg.cells).map((k) => rg.cells[k]));
+  assert.ok(flat().indexOf("Products, rolled up under their main product (follows the Forecast period above)") >= 0, "the roll-up table heading");
+  assert.ok(rgf.some((f) => /^=IFERROR\(ROWS\(UNIQUE\(FILTER\('Bridge Data'!\$X\$2:\$X,'Bridge Data'!\$W\$2:\$W="Forecast",'Bridge Data'!\$Z\$2:\$Z=\$P\d+,'Bridge Data'!\$Y\$2:\$Y=\$Q\d+,'Bridge Data'!\$AB\$2:\$AB=\$R\d+,'Bridge Data'!\$V\$2:\$V>=\$N\$3/.test(f)), "client counts: distinct accounts on the product from the Bridge Data client list, following the period");
+  assert.ok(rgf.some((f) => /SUMIFS\('Bridge Data'!\$D:\$D,'Bridge Data'!\$E:\$E,\$P\d+,'Bridge Data'!\$R:\$R,\$Q\d+,'Bridge Data'!\$Q:\$Q,\$R\d+/.test(f) && /\$N\$3/.test(f)), "one product's $ filter on group + main product + product and follow the period");
+  assert.ok(rg.hidden.indexOf(16) >= 0, "the helper columns of the product table are hidden");
+  // a main product with several individual products: the main line adds the lines under it, which sit in a collapsible row group; the group total adds the main lines
+  {
+    const synth = Object.assign({}, res, { productRollup: { groups: { "MED COURSE": [
+      { main: "USMLE Step 1", size: 3, children: [{ product: "Step 1 Qbank - 6 month", size: 2 }, { product: "Step 1 Qbank - 12 month", size: 1 }] },
+      { main: "PANCE", size: 1, children: [{ product: "PANCE", size: 1 }] }] }, names: [] } });
+    delete sheets[CFG.SHEETS.RETENTION_GROUP];
+    api.FY27_writeRetentionGroups_(ss, { models: retention.models, history: retention.history, team2026: retention.team2026, byGroup }, synth);
+    const r2 = sheets[CFG.SHEETS.RETENTION_GROUP], fl = r2.fgrid || {};
+    const titleRow = Object.keys(r2.cells).map((k) => k.split(",").map(Number)).filter(([r, c]) => c === 1 && /^Products, rolled up/.test(r2.cells[r + ",1"])).map(([r]) => r)[0];
+    const first = titleRow + 3;                       // group title row; then main (first + 1), its 2 products, the PANCE line, the total
+    const g = (row, col) => fl[row + "," + col];
+    assert.strictEqual(g(first + 1, 4), "=SUM(D" + (first + 2) + ":D" + (first + 3) + ")", "the main product adds its products");
+    assert.ok(/SUMIFS\('Bridge Data'!\$D:\$D,.*\$C:\$C,"Baseline"/.test(g(first + 2, 4)), "a product line reads Bridge Data");
+    assert.ok(/\$R:\$R,\$Q\d+,'Bridge Data'!\$Q:\$Q,\$R\d+/.test(g(first + 4, 4)), "a main product that is a single product reads its own lines");
+    assert.strictEqual(g(first + 5, 4), "=D" + (first + 1) + "+D" + (first + 4), "the group total adds the main lines, never the products under them as well");
+    assert.strictEqual(g(first + 5, 7), "=IFERROR(S" + (first + 5) + "/D" + (first + 5) + ",\"\")", "retention is the total's tied $ over its baseline");
+    assert.deepStrictEqual((r2.rowGroups || []).filter((x) => x[2] > 0).map((x) => [x[0], x[1], x[2]]), [[first + 2, 2, 1]], "the products sit in one row group under their main line");
+  }
   // the bridge items carry the product, and the products of a group add up to the group (what the drill-down sums)
   assert.ok(res.bridge.length && res.bridge.every((x) => typeof x.product === "string"), "every bridge item has a product");
   assert.ok(res.bridge.some((x) => x.product), "products are filled in on the bridge items");
   assert.ok(rgf.filter((f) => /'Bridge Data'!\$E:\$E,\$A\d+/.test(f)).length > 40 && rgf.some((f) => !/\$E:\$E/.test(f)), "group rows filter on the group label; the All groups row has no group filter");
+}
+
+// Product Rollup tab: every name with its automatic main product; typed overrides survive, and one for a product no longer in the data stays
+{
+  const rs = api.FY27_ensureRollupSheet_();
+  assert.ok(rs.grids.some((g) => g.vals[0] && g.vals[0][3] === "Your roll-up (type to override)"), "the header is written");
+  const n = api.FY27_writeProductRollup_(rs, [{ group: "MED COURSE", product: "Step 1 Qbank - 6 month", auto: "USMLE Step 1" }, { group: "NURSING COURSE", product: "KLIC", auto: "NCLEX-RN Kaplan Learning Integrated Coaching" }],
+    [{ "Product Group": "NURSING COURSE", "Product (as in the data)": "KLIC", "Your roll-up (type to override)": "Coaching" }, { "Product Group": "MED COURSE", "Product (as in the data)": "Old Product", "Your roll-up (type to override)": "USMLE Step 1" }]);
+  assert.strictEqual(n, 3);
+  const g = rs.grids[rs.grids.length - 1].vals;
+  assert.deepStrictEqual(g[0], ["MED COURSE", "Step 1 Qbank - 6 month", "USMLE Step 1", "", "USMLE Step 1"]);
+  assert.deepStrictEqual(g[1], ["NURSING COURSE", "KLIC", "NCLEX-RN Kaplan Learning Integrated Coaching", "Coaching", "Coaching"], "the typed roll-up is kept and is the one used");
+  assert.deepStrictEqual(g[2], ["MED COURSE", "Old Product", "(not in the current data)", "USMLE Step 1", "USMLE Step 1"], "an override for a product that left the data is not lost");
+  const pl = api.FY27_pivotPlan_({ groups: { "MED COURSE": [{ main: "A", children: [{ product: "A" }] }, { main: "B", children: [{ product: "B 6" }, { product: "B 12" }] }] } }, ["NURSING COURSE", "MED COURSE"]);
+  assert.deepStrictEqual(pl.map((x) => x.type), ["title", "leaf", "main", "child", "child", "total"], "groups with no products are skipped; a main product with only its own name is one line");
+  assert.deepStrictEqual(pl[5].mainIdx, [1, 2]);
 }
 
 const ORG = "001ORGAAAAAAAAA1";

@@ -164,6 +164,8 @@ function FY27_runOnce_() {
     const tags = FY27_gridToRows_(tagSheet.getDataRange().getValues());
     const mergeSheet = FY27_ensureMergeSheet_();
     const merges = FY27_gridToRows_(mergeSheet.getDataRange().getValues());
+    const rollupSheet = FY27_ensureRollupSheet_();
+    const rollups = FY27_gridToRows_(rollupSheet.getDataRange().getValues());
     const ihpSheet = FY27_ensureIhpSheet_();
     const ihp = FY27_gridToRows_(ihpSheet.getDataRange().getValues());
     FY27_addLinkIds_(ihpSheet, ihp.rows);
@@ -198,7 +200,7 @@ function FY27_runOnce_() {
     ss.toast("Building forecast (" + tableau.rows.length + " baseline rows, " + otc.rows.length + " OTC rows)...", "FY27 Forecast", 8);
     const input = {
       tableau: tableau.rows, otc: otc.rows, salesforce: sf.rows, overrides: ov.rows,
-      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, history: rawHistory, baselineTags: tags.rows, otcTags: otcTags.rows, ihpActive: ihp.rows, now: new Date()
+      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, rollups: rollups.rows, history: rawHistory, baselineTags: tags.rows, otcTags: otcTags.rows, ihpActive: ihp.rows, now: new Date()
     };
     const result = FY27_buildForecast(input, cfg);
     T.mark("forecast engine");
@@ -249,6 +251,7 @@ function FY27_runOnce_() {
     FY27_writeOverrideStatus_(ovSheet, result.stats.overrideStatus);
     FY27_writeManualStatus_(manualSheet, result.stats.manualResults);
     FY27_writeMergeStatus_(mergeSheet, result.stats.mergeResults);
+    try { FY27_writeProductRollup_(rollupSheet, result.productRollup ? result.productRollup.names : [], rollups.rows); } catch (rlErr) { ss.toast("Product Rollup tab skipped: " + rlErr.message, "FY27 Forecast", 8); }
     FY27_writeBaselineReview_(ss, result);
     FY27_writeOtcReview_(ss, result);
     T.mark("baseline + OTC review");
@@ -1546,7 +1549,7 @@ function FY27_writeBaselineReview_(ss, result) {
 
 /* ---------------- Dashboard ---------------- */
 
-const FY27_BD_HEADER = ["Month", "Quarter", "Step", "Amount", "Product Group", "CSM", "Account", "Full ID", "Credit Type", "Forecast Category", "Rating", "Not Expected Reason", "Tied to baseline", "Line Key", "Source", "Account fully lost", "Product"];
+const FY27_BD_HEADER = ["Month", "Quarter", "Step", "Amount", "Product Group", "CSM", "Account", "Full ID", "Credit Type", "Forecast Category", "Rating", "Not Expected Reason", "Tied to baseline", "Line Key", "Source", "Account fully lost", "Product", "Main product"];
 const FY27_NEGATIVE_STEPS = ["Lost logos", "Booked early (prior year)", "Not expected this term", "Not on active iHP list", "Moved out (timing)", "Risk weighting"];
 const FY27_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -1557,7 +1560,7 @@ function FY27_writeBridgeData_(ss, result, rawHistory) {
   sh.clear();
   const out = [FY27_BD_HEADER];
   (result.bridge || []).forEach(function (x) {
-    out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source, x.acctLost || "No", x.product || ""]);
+    out.push([FY27_monthToDate_(x.month), x.quarter, x.step, x.amount, x.group, x.csm, x.account, x.fullId, x.credit, x.category, x.rating, x.reason, x.tied, x.key, x.source, x.acctLost || "No", x.product || "", x.main || ""]);
   });
   FY27_mark_("Bridge Data: clear + build");
   sh.getRange(1, 1, out.length, FY27_BD_HEADER.length).setValues(out);
@@ -1568,6 +1571,12 @@ function FY27_writeBridgeData_(ss, result, rawHistory) {
   const consGrid = [["Main account", "Logos consolidated into it"]].concat(cons.map(function (c) { return [c.account, c.count]; }));
   sh.getRange(1, 19, consGrid.length, 2).setValues(consGrid);
   sh.getRange(1, 19, 1, 2).setFontWeight("bold").setBackground("#E7EDF6");
+  // who is on each product (columns V:AB): one row per month, account and individual product that had a baseline or a forecast. The product tables count distinct accounts from it.
+  const cli = (result.productClients || []).map(function (c) { return [FY27_monthToDate_(c.month), c.kind, c.account, c.main, c.group, c.csm, c.product || "(no product)"]; });
+  const cliGrid = [["Month", "Kind", "Account", "Main product", "Group", "CSM", "Product"]].concat(cli);
+  sh.getRange(1, 22, cliGrid.length, 7).setValues(cliGrid);
+  sh.getRange(1, 22, 1, 7).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.getRange(2, 22, Math.max(cli.length, 1), 1).setNumberFormat("mmm-yy");
   sh.setFrozenRows(1);
   sh.getRange(2, 1, Math.max(out.length - 1, 1), 1).setNumberFormat("mmm-yy");
   sh.getRange(2, 4, Math.max(out.length - 1, 1), 1).setNumberFormat("$#,##0");
@@ -2007,6 +2016,34 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 /* ---------------- Retention by Group tab ---------------- */
 
 /** Predicted retention (every model) next to actual history and the 2026 team forecast, one block per product group, with a one-line summary per group on top. */
+/**
+ * The rows of the product table on Retention by Group, top to bottom: for every product group a title, then each main product with its individual products under it, then a total.
+ * A main product with one product of its own name stays a single line. rollup = result.productRollup ({ groups: { group: [{ main, children: [{ product }] }] } }).
+ * Row types: title, main (kids = how many child lines follow), leaf (a main product that is one product), child, total (mainIdx = the plan positions of its main lines).
+ */
+function FY27_pivotPlan_(rollup, groupOrder) {
+  const plan = [];
+  const groups = (rollup && rollup.groups) || {};
+  (groupOrder || []).forEach(function (g) {
+    const list = groups[g];
+    if (!list || !list.length) return;
+    plan.push({ type: "title", label: g, group: g });
+    const mainIdx = [];
+    list.forEach(function (m) {
+      const single = m.children.length === 1 && m.children[0].product === m.main;
+      const at = plan.length;
+      if (single) { plan.push({ type: "leaf", label: m.main, group: g, main: m.main, product: m.main, child: true }); mainIdx.push(at); }
+      else {
+        plan.push({ type: "main", label: m.main, group: g, main: m.main, kids: m.children.length });
+        mainIdx.push(at);
+        m.children.forEach(function (c) { plan.push({ type: "child", label: c.product, group: g, main: m.main, product: c.product, child: true }); });
+      }
+    });
+    plan.push({ type: "total", label: "All products in " + g, group: g, mainIdx: mainIdx });
+  });
+  return plan;
+}
+
 function FY27_writeRetentionGroups_(ss, retention, result) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.RETENTION_GROUP) || ss.insertSheet(cfg.SHEETS.RETENTION_GROUP);
@@ -2014,9 +2051,10 @@ function FY27_writeRetentionGroups_(ss, retention, result) {
   let keepDrill = "";
   try {
     if (sh.getRange("A3").getValue() === "Forecast period") keepPeriod = sh.getRange("B3").getValue();
-    const colA = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 2).getValues();
-    for (let i = 0; i < colA.length; i++) if (colA[i][0] === "Product group for the drill-down") keepDrill = colA[i][1];
   } catch (e) { /* first build */ }
+  try { sh.getRange(1, 1, sh.getMaxRows(), 1).shiftRowGroupDepth(-5); } catch (e) {      // the product table's row groups are rebuilt every time: remove the old ones first
+    try { for (let r = 1; r <= sh.getLastRow(); r++) { const d = sh.getRowGroupDepth(r); if (d > 0) sh.getRange(r, 1, 1, 1).shiftRowGroupDepth(-d); } } catch (e2) { /* no groups */ }
+  }
   FY27_clearSheet_(sh, true);
   const rows = [], fmt = [], heads = [];
   const add = function (r) { rows.push(r); return rows.length; };
@@ -2025,7 +2063,7 @@ function FY27_writeRetentionGroups_(ss, retention, result) {
   add(["Retention by product group"]);
   add(["Predicted retention (this forecast) next to what retention actually was. Gross = renewals only; the 2026 team figure is system-forecast lines only (like for like)."]);
   // reserved rows for the period block and the by-quarter grids (formulas over the Bridge Data tab, written below)
-  const nG = groups.length, periodRows = nG + 5, gridRows = nG + 4, gridCount = 4, drillMax = 30, drillRows = drillMax + 5;
+  const nG = groups.length, periodRows = nG + 5, gridRows = nG + 4, gridCount = 4, drillRows = FY27_pivotPlan_(result && result.productRollup, groups).length + 4;
   const reserveStart = rows.length + 1;
   for (let i = 0; i < periodRows + gridCount * gridRows + drillRows; i++) add([]);
   heads.push(add(["Product group", "Baseline $ (" + (cfg.FORECAST_YEAR - 1) + ")", "Predicted: gross (weighted)", "Predicted: net excl. new sales (weighted)", "Predicted: confirmed only", "Actual gross: 2 years ago", "Actual gross: last year / YTD", "2026 team forecast (like for like)", "Forecast $ (full)", "Weighted $", "New sales (weighted $)"]));
@@ -2128,32 +2166,68 @@ function FY27_writeRetentionGroups_(ss, retention, result) {
     sh.getRange(t + 2, 2, labels.length, 5).setNumberFormat(g[2]);
     sh.getRange(t + 1 + labels.length, 1, 1, 6).setFontWeight("bold").setBackground("#F3F6FB");
   });
-  // ---- drill-down to product (e.g. Curriculum Plus vs NCLEX Prep Select inside Nursing): pick a product group; its products are listed from the Bridge Data tab and follow the Forecast period above ----
+  // ---- the product table: main products with their individual products under them (a pivot table that follows the Forecast period above) ----
   const dr = pHdr + labels.length + 2 + gridCount * gridRows;
-  const dPick = dr + 1, dHdr = dr + 2, dFirst = dr + 3, dTot = dFirst + drillMax;
-  sh.getRange(dr, 1).setValue("Drill into products (follows the Forecast period above)").setFontWeight("bold");
-  sh.getRange(dPick, 1).setValue("Product group for the drill-down").setFontWeight("bold");
-  sh.getRange(dPick, 2).setValue(groups.indexOf(keepDrill) >= 0 ? keepDrill : (groups[0] || "")).setBackground("#FFF2CC").setFontWeight("bold");
-  if (groups.length) sh.getRange(dPick, 2).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(groups, true).setAllowInvalid(false).build());
-  sh.getRange(dPick, 3).setValue("<- pick the product group; up to " + drillMax + " products are listed, A to Z. A product's name is the display name used on the CSM tab.").setFontColor("#888888").setFontSize(9);
-  sh.getRange(dHdr, 1, 1, 8).setValues([["Product", "Baseline $", "Forecast $ (full value)", "Weighted $", "Gross retention (full value)", "Gross retention (weighted)", "Net retention excl. new sales (weighted)", "New sales (weighted $)"]]);
-  sh.getRange(dFirst, 1).setFormula("=IFERROR(ARRAY_CONSTRAIN(SORT(UNIQUE(FILTER(" + BD + "$Q$2:$Q," + BD + "$E$2:$E=$B$" + dPick + "," + BD + "$Q$2:$Q<>\"\"))), " + drillMax + ", 1),\"\")");
-  const kinds = ["base", "full", "wtd", "grossFull", "grossWtd", "net", "new"];
-  const prodGrid = [];
-  for (let i = 0; i < drillMax; i++) {
-    const row = dFirst + i, dim = BD + "$E:$E,$B$" + dPick + "," + BD + "$Q:$Q,$A" + row;
-    prodGrid.push(kinds.map(function (k) { return "=IF($A" + row + "=\"\",\"\"," + fx(dim, "$N$3", "$N$4", k).slice(1) + ")"; }));
+  const dHdr = dr + 2, dFirst = dr + 3;
+  sh.getRange(dr, 1).setValue("Products, rolled up under their main product (follows the Forecast period above)").setFontWeight("bold");
+  sh.getRange(dr + 1, 1).setValue("Click the + beside a main product to open its individual products (lengths, billing versions); the main line is the total of what is under it. Clients = distinct accounts with a baseline last year / a forecast in the period. Which main product a name rolls up under is on the 'Product Rollup' tab: type there to change it.").setFontColor("#888888").setFontSize(9);
+  const PH = ["Product", "Clients (forecast)", "Clients (last year)", "Baseline $", "Forecast $ (full value)", "Weighted $", "Gross retention (weighted)", "Net retention excl. new sales (weighted)", "New sales (weighted $)"];
+  sh.getRange(dHdr, 1, 1, PH.length).setValues([PH]);
+  const per = BD + "$A:$A,\">=\"&$N$3," + BD + "$A:$A,\"<=\"&$N$4";
+  const cl = function (kind, r, p) {
+    return "=IFERROR(ROWS(UNIQUE(FILTER(" + BD + "$X$2:$X," + BD + "$W$2:$W=\"" + kind + "\"," + BD + "$Z$2:$Z=$P" + r + (p.main ? "," + BD + "$Y$2:$Y=$Q" + r : "") + (p.child ? "," + BD + "$AB$2:$AB=$R" + r : "") + "," + BD + "$V$2:$V>=$N$3," + BD + "$V$2:$V<=$N$4))),0)";
+  };
+  const dim = function (r, p) { return BD + "$E:$E,$P" + r + (p.main ? "," + BD + "$R:$R,$Q" + r : "") + (p.child ? "," + BD + "$Q:$Q,$R" + r : ""); };
+  const sumIf = function (r, p, extra) { return "SUMIFS(" + BD + "$D:$D," + dim(r, p) + "," + per + (extra ? "," + extra : "") + ")"; };
+  const pvBlock = [], helpBlock = [], pvFmt = [], pvBold = [], pvGroupRows = [];
+  const plan = FY27_pivotPlan_(result && result.productRollup, groups);
+  plan.forEach(function (x, i) {
+    const r = dFirst + i;
+    const row = ["", "", "", "", "", "", "", "", ""], help = ["", "", "", "", "", ""];
+    row[0] = x.label;
+    if (x.type === "title") { pvBold.push([r, 9, "#E7EDF6"]); }
+    else {
+      help[0] = x.group; help[1] = x.main || ""; help[2] = x.child ? x.product : "";
+      const p = { main: x.type !== "total", child: x.type === "child" || x.type === "leaf" };
+      if (x.type === "main" && x.kids > 0) {                       // a main line with products under it: the total of those lines
+        const k1 = r + 1, k2 = r + x.kids;
+        row[3] = "=SUM(D" + k1 + ":D" + k2 + ")"; row[5] = "=SUM(F" + k1 + ":F" + k2 + ")";
+        help[3] = "=SUM(S" + k1 + ":S" + k2 + ")"; help[4] = "=SUM(T" + k1 + ":T" + k2 + ")"; help[5] = "=SUM(U" + k1 + ":U" + k2 + ")";
+        pvGroupRows.push([k1, x.kids]);
+        pvBold.push([r, 9, "#F3F6FB"]);
+      } else if (x.type === "total") {
+        const lines = x.mainIdx.map(function (ix) { return dFirst + ix; });
+        row[3] = "=" + lines.map(function (m) { return "D" + m; }).join("+"); row[5] = "=" + lines.map(function (m) { return "F" + m; }).join("+");
+        help[3] = "=" + lines.map(function (m) { return "S" + m; }).join("+"); help[4] = "=" + lines.map(function (m) { return "T" + m; }).join("+"); help[5] = "=" + lines.map(function (m) { return "U" + m; }).join("+");
+        pvBold.push([r, 9, "#E7EDF6"]);
+      } else {                                                      // one individual product (or a main product that is just one product)
+        row[3] = "=" + sumIf(r, p, BD + "$C:$C,\"Baseline\""); row[5] = "=" + sumIf(r, p, "");
+        help[3] = "=" + sumIf(r, p, BD + "$M:$M,\"Yes\""); help[4] = "=" + sumIf(r, p, BD + "$C:$C,\"Risk weighting\"");
+        help[5] = "=" + sumIf(r, p, BD + "$I:$I,\"New Logo\"") + "+" + sumIf(r, p, BD + "$I:$I,\"Cross Sell\"");
+        if (x.type === "leaf") pvBold.push([r, 9, "#F3F6FB"]);
+      }
+      const cp = x.type === "total" ? { main: false, child: false } : { main: true, child: x.type === "child" || x.type === "leaf" };
+      row[1] = cl("Forecast", r, cp); row[2] = cl("Baseline", r, cp);
+      row[4] = "=F" + r + "-T" + r; row[6] = "=IFERROR(S" + r + "/D" + r + ",\"\")"; row[7] = "=IFERROR((F" + r + "-U" + r + ")/D" + r + ",\"\")"; row[8] = "=U" + r;
+      pvFmt.push([r, 2, "#,##0"], [r, 3, "#,##0"], [r, 4, "$#,##0"], [r, 5, "$#,##0"], [r, 6, "$#,##0"], [r, 7, "0.0%"], [r, 8, "0.0%"], [r, 9, "$#,##0"]);
+      if (x.type === "child") pvFmt.push([r, 1, "\"      \"@"]);
+    }
+    pvBlock.push(row); helpBlock.push(help);
+  });
+  if (plan.length) {
+    sh.getRange(dFirst, 1, plan.length, 9).setFormulas(pvBlock);
+    sh.getRange(dFirst, 16, plan.length, 6).setFormulas(helpBlock);
+    sh.hideColumns(16, 6);
+    pvBold.forEach(function (b) { sh.getRange(b[0], 1, 1, b[1]).setFontWeight("bold").setBackground(b[2]); });
+    pvGroupRows.forEach(function (g) { try { sh.getRange(g[0], 1, g[1], 1).shiftRowGroupDepth(1); } catch (e) { /* groups are a convenience */ } });
+    pvFmt.forEach(function (f) { fmt.push(f); });
+    try { sh.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE); sh.collapseAllRowGroups(); } catch (e) { /* older Sheets */ }
   }
-  sh.getRange(dFirst, 2, drillMax, 7).setFormulas(prodGrid);
-  sh.getRange(dTot, 1).setValue("All products in this group");
-  sh.getRange(dTot, 2, 1, 7).setFormulas([kinds.map(function (k) { return fx(BD + "$E:$E,$B$" + dPick, "$N$3", "$N$4", k); })]);
-  sh.getRange(dFirst, 2, drillMax + 1, 3).setNumberFormat("$#,##0"); sh.getRange(dFirst, 5, drillMax + 1, 3).setNumberFormat("0.0%"); sh.getRange(dFirst, 8, drillMax + 1, 1).setNumberFormat("$#,##0");
-  sh.getRange(dTot, 1, 1, 8).setFontWeight("bold").setBackground("#F3F6FB");
   gridHeads.push(dHdr);
   FY27_applyFormats_(sh, fmt);
   sh.getRange(1, 1).setFontWeight("bold").setFontSize(14);
   FY27_styleRows_(sh, heads, w, "#E7EDF6");
-  gridHeads.forEach(function (r) { sh.getRange(r, 1, 1, (r === pHdr || r === dHdr) ? 8 : 6).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); });
+  gridHeads.forEach(function (r) { sh.getRange(r, 1, 1, r === dHdr ? 9 : (r === pHdr ? 8 : 6)).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true); });
   sh.setColumnWidth(1, 430);
   if (w > 1) sh.setColumnWidths(2, w - 1, 125);
   sh.setFrozenRows(0);
@@ -2303,6 +2377,48 @@ function FY27_ensureMergeSheet_() {
 
 function FY27_writeMergeStatus_(sh, results) {
   (results || []).forEach(function (r) { if (r.row) { sh.getRange(r.row, 4).setValue(r.status); sh.getRange(r.row, 6).setValue(r.logo || ""); } });
+}
+
+
+/* ---------------- Product Rollup tab: which main product each individual product sits under ---------------- */
+
+const FY27_ROLLUP_HEADER = ["Product Group", "Product (as in the data)", "Rolls up to (automatic)", "Your roll-up (type to override)", "Used"];
+
+/** Every product name in the forecast, the main product it rolls up under, and a yellow column to type a different one. The product tables on Retention by Group follow it at the next refresh. */
+function FY27_ensureRollupSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(FY27_CFG.SHEETS.PRODUCT_ROLLUP) || ss.insertSheet(FY27_CFG.SHEETS.PRODUCT_ROLLUP);
+  const cur = sh.getRange(1, 1, 1, FY27_ROLLUP_HEADER.length).getValues()[0];
+  if (!FY27_ROLLUP_HEADER.every(function (h, i) { return cur[i] === h; })) sh.getRange(1, 1, 1, FY27_ROLLUP_HEADER.length).setValues([FY27_ROLLUP_HEADER]);
+  sh.getRange(1, 1, 1, FY27_ROLLUP_HEADER.length).setFontWeight("bold").setBackground("#E7EDF6");
+  sh.getRange(1, 4).setBackground("#FFD966");
+  sh.setFrozenRows(1);
+  FY27_setWidths_(sh, [170, 420, 300, 300, 300]);
+  sh.getRange(1, 4).setNote("Type the main product this product should roll up under (for example the product name on the Product Description Repository). Blank = the automatic one. Applied at the next refresh. Type the same text on every product that belongs together.");
+  return sh;
+}
+
+/** Rewrite the tab from the names in the data, keeping every override typed in column D (one whose product is no longer in the data stays at the bottom). */
+function FY27_writeProductRollup_(sh, names, existingRows) {
+  const keep = {};
+  (existingRows || []).forEach(function (r) {
+    const to = FY27_str_(r["Your roll-up (type to override)"]);
+    if (to !== "") keep[FY27_str_(r["Product Group"]).toLowerCase() + "|" + FY27_str_(r["Product (as in the data)"]).toLowerCase()] = { group: r["Product Group"], product: r["Product (as in the data)"], to: to };
+  });
+  const out = [], used = {};
+  (names || []).forEach(function (n) {
+    const k = n.group.toLowerCase() + "|" + n.product.toLowerCase(), o = keep[k];
+    used[k] = true;
+    out.push([n.group, n.product, n.auto, o ? o.to : "", o ? o.to : n.auto]);
+  });
+  Object.keys(keep).forEach(function (k) { if (!used[k]) out.push([keep[k].group, keep[k].product, "(not in the current data)", keep[k].to, keep[k].to]); });
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, FY27_ROLLUP_HEADER.length).clearContent();
+  if (out.length) {
+    sh.getRange(2, 1, out.length, FY27_ROLLUP_HEADER.length).setValues(out);
+    sh.getRange(2, 4, out.length, 1).setBackground("#FFF2CC");
+  }
+  return out.length;
 }
 
 /* ---------------- Read Me tab ---------------- */
