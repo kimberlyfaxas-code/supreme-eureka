@@ -1,0 +1,10 @@
+Type,Severity,Account,Key,Detail,Action
+PREDICTED_COHORT_EXCLUDED,info,Colorado Mountain College,OTC Review row 13,"May 2029 Spring Valley Aug 2027 $3,560.22 - forecast-engine guess, not in OTC",roster-chase; add via a real quote when the client confirms
+PREDICTED_COHORT_EXCLUDED,info,Colorado Mountain College,OTC Review row 14,"May 2209 Steamboat Springs Aug 2027 $1,499.04 - forecast-engine guess, not in OTC",roster-chase; add via a real quote when the client confirms
+PREDICTED_COHORT_EXCLUDED,info,Colorado Mountain College,OTC Review row 15,"May 2029 Breckinridge Aug 2027 $3,372.84 - forecast-engine guess, not in OTC",roster-chase; add via a real quote when the client confirms
+CV_DATA_REPAIR,info,Colorado State University - Pueblo,Sheet2!A6,billing date typo 2424-09-01 read as 2024-09,confirm
+CV_DATA_REPAIR,info,Colorado State University - Pueblo,Sheet2!E21,graduation date typo 2727-08-01 read as 2027-08,confirm
+PARTIAL_SCHEDULE,warn,Colorado Mountain College,0064u00001IuYGy,master quote contains only FY27 forecast lines - billed history and 2028+ cohorts need the OTC rerun export,re-run with --otc-rerun
+OPP_ANNUAL_AMOUNT_VS_OTC,warn,Colorado Mountain College,0064u00001IuYGy,"opp Annual Amount $17,426 vs FY27 scheduled $22,673 = $22,673 (+30%)",check order form: second program / cohort not on the opp?
+TERM_YEARS_AMBIGUOUS,info,Colorado State University - Pueblo,0064u00001FtBZc,dates 2023-09-27..2027-09-30 are ~4 year(s) but billing months span 5 contract-year block(s) from the start month; names use 5,confirm order-form term
+OPP_ANNUAL_AMOUNT_VS_OTC,warn,Colorado State University - Pueblo,0064u00001FtBZc,"opp Annual Amount $28,500 vs TCV $237,500 / 5 contract years = $47,500 (+67%)",check order form: second program / cohort not on the opp?

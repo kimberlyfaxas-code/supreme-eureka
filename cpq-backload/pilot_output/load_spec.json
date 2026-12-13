@@ -1,0 +1,437 @@
+{
+ "spec": {
+  "01_Opportunity_MasterUpdate": [
+   [
+    "Id",
+    "STD",
+    "Existing opp Id from the opp report"
+   ],
+   [
+    "External_Id__c",
+    "NEW",
+    "Text(40) External ID, unique. 'OPP-'+15-char Id. Lets later loads reference the opp without Ids"
+   ],
+   [
+    "Opportunity_Role__c",
+    "NEW",
+    "Picklist: Master | Billing Period.  Forecast reports filter Role = Billing Period; bookings reports use Master"
+   ],
+   [
+    "Billing_Model__c",
+    "NEW",
+    "Picklist: Per Learner Per Term | Per Student Per Cohort | Flat Fee | PAYGO  (see design guide s.3)"
+   ],
+   [
+    "Order_Form_Template__c",
+    "NEW",
+    "Picklist: Nursing Integrated Curriculum | NCLEX Institution Pay | Med Flat Fee | Med PAYGO"
+   ],
+   [
+    "Contract_Years_Total__c",
+    "NEW",
+    "Number: years in the order-form term (month arithmetic, see guide)"
+   ],
+   [
+    "Contract_Value_TCV__c",
+    "NEW",
+    "Currency: sum of every billing-period line on the master quote (billed + scheduled)"
+   ],
+   [
+    "OTC_Booking_Id__c",
+    "NEW",
+    "Text: OTC booking_id (PO-yymm-nnnnnnn) when the OTC rerun export is supplied"
+   ],
+   [
+    "OTC_Contract_Id__c",
+    "NEW",
+    "Text: OTC contract_id when the OTC rerun export is supplied"
+   ],
+   [
+    "Schedule_Coverage__c",
+    "NEW",
+    "Picklist: Full history + out-years | FY27 forecast lines only | None"
+   ],
+   [
+    "Match_Method__c",
+    "NEW",
+    "Text: how the OTC lines were tied to this opp (exact name / account+date window) - audit only"
+   ]
+  ],
+  "02_Opportunity_BillingPeriod_Insert": [
+   [
+    "External_Id__c",
+    "NEW",
+    "BP-<master ext id>-<YYYYMM>-<family>. Deterministic so the load can be re-run as an upsert"
+   ],
+   [
+    "RecordType.Name",
+    "STD",
+    "Kaplan Opportunity"
+   ],
+   [
+    "AccountId",
+    "STD",
+    "From OTC 'Full ID' (15/18 char). The opp report has no Account Id column - see exceptions"
+   ],
+   [
+    "Name",
+    "STD",
+    "<Account> - <family> - <Mon YYYY> billing (Y# of N, T# of K)"
+   ],
+   [
+    "StageName",
+    "STD",
+    "CFG stage_scheduled (confirm picklist)"
+   ],
+   [
+    "CloseDate",
+    "STD",
+    "First day of the billing month (= OTC order_estimated_start_date, the month the forecast uses)"
+   ],
+   [
+    "Amount",
+    "STD",
+    "Sum of cohort lines; CPQ re-syncs it from the primary quote once the quote calculates"
+   ],
+   [
+    "Type",
+    "STD",
+    "Copied from master"
+   ],
+   [
+    "Classification__c",
+    "EXISTING",
+    "'Scheduled Billing' (new value) so these never inflate New / Renewal counts"
+   ],
+   [
+    "Opportunity_Role__c",
+    "NEW",
+    "Billing Period"
+   ],
+   [
+    "Parent_Opportunity__r.External_Id__c",
+    "NEW",
+    "Lookup(Opportunity) to the master. Blank + exception when no master can be matched"
+   ],
+   [
+    "Access_Start_Date__c",
+    "EXISTING",
+    "Earliest line access start in the period"
+   ],
+   [
+    "Access_End_Date__c",
+    "EXISTING",
+    "Latest line access end (graduation month + 3 months where derivable)"
+   ],
+   [
+    "Customer_Type__c",
+    "EXISTING",
+    "Copied from master ('Institution Pay' normalised to 'Institutional Pay')"
+   ],
+   [
+    "Deal_Type__c",
+    "EXISTING",
+    "Copied from master"
+   ],
+   [
+    "Payment_Terms__c",
+    "EXISTING",
+    "Copied from master (all NET 30 today)"
+   ],
+   [
+    "Rating__c",
+    "EXISTING",
+    "Account health rating copied from master"
+   ],
+   [
+    "Billing_Model__c",
+    "NEW",
+    "See master"
+   ],
+   [
+    "Billing_Month__c",
+    "NEW",
+    "Date (1st of month)"
+   ],
+   [
+    "Contract_Year__c",
+    "NEW",
+    "Number: which contract year this period falls in"
+   ],
+   [
+    "Term_In_Year__c",
+    "NEW",
+    "Number: 1..K, rank of this billing month within its contract year"
+   ],
+   [
+    "Terms_In_Year__c",
+    "NEW",
+    "Number: K, billing months in that contract year"
+   ],
+   [
+    "Forecast_Category_FY__c",
+    "NEW",
+    "Captured | Expected | At Risk | Pending Contract | Not Expected (same five as the FY27 forecast)"
+   ],
+   [
+    "Forecast_Weight_Pct__c",
+    "NEW",
+    "Percent: 100 Expected/Captured; rating-based for Pending Contract; 0 Not Expected"
+   ],
+   [
+    "Roster_Stage__c",
+    "NEW",
+    "Not started | Outreach sent | In progress | Received - held | Submitted | Not needed"
+   ],
+   [
+    "Forecast_Source__c",
+    "NEW",
+    "OTC Review | OTC rerun | CV"
+   ],
+   [
+    "OTC_Order_Ids__c",
+    "NEW",
+    "Long text: OTC order ids behind the period (rerun export only)"
+   ]
+  ],
+  "03_Quote_Insert": [
+   [
+    "External_Id__c",
+    "NEW",
+    "Q-<opp external id>"
+   ],
+   [
+    "SBQQ__Opportunity2__r.External_Id__c",
+    "CPQ",
+    "Parent opp (master or billing period)"
+   ],
+   [
+    "SBQQ__Account__c",
+    "CPQ",
+    "Account Id when known; CPQ defaults it from the opp when blank"
+   ],
+   [
+    "SBQQ__Primary__c",
+    "CPQ",
+    "TRUE"
+   ],
+   [
+    "SBQQ__Type__c",
+    "CPQ",
+    "Quote"
+   ],
+   [
+    "SBQQ__Status__c",
+    "CPQ",
+    "CFG quote_status"
+   ],
+   [
+    "SBQQ__StartDate__c",
+    "CPQ",
+    "Master: order-form start. Period: first line access start"
+   ],
+   [
+    "SBQQ__EndDate__c",
+    "CPQ",
+    "Master: order-form end. Period: last line access end"
+   ],
+   [
+    "SBQQ__SubscriptionTerm__c",
+    "CPQ",
+    "Months between start and end (inclusive, rounded up)"
+   ],
+   [
+    "SBQQ__PaymentTerms__c",
+    "CPQ",
+    "Net 30"
+   ],
+   [
+    "Billing_Model__c",
+    "NEW",
+    "See master opp"
+   ],
+   [
+    "Order_Form_Template__c",
+    "NEW",
+    "Which of the four order forms this quote prints on"
+   ],
+   [
+    "Fee_Payer__c",
+    "NEW",
+    "Customer | Student | Hybrid (from Customer Type: Institutional Pay / Student Pay / Hybrid)"
+   ],
+   [
+    "Final_Roster_Due_Day__c",
+    "NEW",
+    "14 on the NCLEX order form (roster due the 14th of the first month of each academic term)"
+   ],
+   [
+    "Final_Term_Access_Tail_Months__c",
+    "NEW",
+    "3 (access continues 3 months past graduation month)"
+   ],
+   [
+    "Academic_Terms_Text__c",
+    "NEW",
+    "Text from the order form, e.g. 'Fall Aug-Dec; Spring Jan-May; Summer Jun-Jul'. NOT derivable from OTC - collect per customer"
+   ]
+  ],
+  "04_QuoteLine_Insert": [
+   [
+    "External_Id__c",
+    "NEW",
+    "QL-<hash of quote + month + product + cohort + price>; stable across re-runs"
+   ],
+   [
+    "SBQQ__Quote__r.External_Id__c",
+    "CPQ",
+    "Parent quote"
+   ],
+   [
+    "SBQQ__Product__r.ProductCode",
+    "CPQ",
+    "Proposed ProductCode from product_mapping.csv - admin aligns to the real catalog"
+   ],
+   [
+    "SBQQ__Quantity__c",
+    "CPQ",
+    "Learners (est. until the roster is final)"
+   ],
+   [
+    "SBQQ__SpecialPrice__c",
+    "CPQ",
+    "Per-learner price from OTC (derived from the exact OTC amount / learners)"
+   ],
+   [
+    "SBQQ__SpecialPriceType__c",
+    "CPQ",
+    "Custom"
+   ],
+   [
+    "SBQQ__StartDate__c",
+    "CPQ",
+    "Access start (billing month)"
+   ],
+   [
+    "SBQQ__EndDate__c",
+    "CPQ",
+    "Access end (graduation + tail, or billing month + access months)"
+   ],
+   [
+    "Cohort_Name__c",
+    "NEW",
+    "OTC cohort_name, e.g. 'May 2028 BSN'"
+   ],
+   [
+    "Cohort_Code__c",
+    "NEW",
+    "OTC cohort_code, e.g. ODFA28038"
+   ],
+   [
+    "Program__c",
+    "NEW",
+    "Parsed token: BSN, ABSN, ADN, LPN to RN, PN ..."
+   ],
+   [
+    "Graduation_Month__c",
+    "NEW",
+    "Date parsed from the cohort name (suspect years are flagged)"
+   ],
+   [
+    "Academic_Term_Label__c",
+    "NEW",
+    "Spring/Summer/Fall derived from billing month on a default calendar - overwrite with the customer's terms"
+   ],
+   [
+    "Billing_Month__c",
+    "NEW",
+    "Date"
+   ],
+   [
+    "Line_Status__c",
+    "NEW",
+    "Billed | Scheduled | Pending Contract | Not Expected"
+   ],
+   [
+    "Line_Source__c",
+    "NEW",
+    "OTC Review | OTC rerun | CV (CV-only lines are unverified)"
+   ],
+   [
+    "OTC_Order_Id__c",
+    "NEW",
+    "OTC order_id (rerun export only)"
+   ],
+   [
+    "OTC_Product_Name__c",
+    "NEW",
+    "Original OTC product_name (keeps access-length variant, e.g. 'Enrichment/Inst 10 Month')"
+   ],
+   [
+    "Access_Months__c",
+    "NEW",
+    "Number parsed from OTC product name (the 4/5/6/7/8/10/12-month variants are ONE CPQ product)"
+   ],
+   [
+    "Billing_Period_Opportunity__r.External_Id__c",
+    "NEW",
+    "Master-quote lines only: the billing-period opp that carries this period"
+   ],
+   [
+    "Cohort_Names_Rollup__c",
+    "NEW",
+    "Master-quote lines only: cohorts included in this period line"
+   ],
+   [
+    "OTC_Amount__c",
+    "NEW",
+    "Currency: exact OTC amount, kept for reconciliation (price x qty can differ by cents)"
+   ]
+  ],
+  "05_ContractedPrice_Insert": [
+   [
+    "SBQQ__Account__c",
+    "CPQ",
+    "Account Id"
+   ],
+   [
+    "SBQQ__Product__r.ProductCode",
+    "CPQ",
+    "Proposed ProductCode"
+   ],
+   [
+    "SBQQ__Price__c",
+    "CPQ",
+    "Per-learner price (emitted only when one price applies; otherwise see exceptions)"
+   ],
+   [
+    "SBQQ__EffectiveDate__c",
+    "CPQ",
+    "First billing month on the master"
+   ],
+   [
+    "SBQQ__ExpirationDate__c",
+    "CPQ",
+    "Master access end"
+   ],
+   [
+    "Source_Opportunity__r.External_Id__c",
+    "NEW",
+    "Master opp (audit)"
+   ]
+  ]
+ },
+ "cfg": {
+  "record_type": "Kaplan Opportunity",
+  "stage_scheduled": "Scheduled - Awaiting Roster",
+  "stage_won": "Closed/Won",
+  "classification_billing": "Scheduled Billing",
+  "quote_status": "Approved",
+  "payment_terms": "Net 30",
+  "include_predicted": false,
+  "include_not_expected": true,
+  "access_tail_months": 3,
+  "roster_due_day": 14,
+  "opp_name_max": 120
+ }
+}

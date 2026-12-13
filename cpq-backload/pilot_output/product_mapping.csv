@@ -1,0 +1,4 @@
+OTC product name (raw),Proposed CPQ product,Proposed ProductCode,Access months,Billing model,Confidence,Rule
+Curriculum Plus,NCLEX RN Curriculum Plus,NUR-RN-CPLUS,,Per Learner Per Term,high,Curriculum Plus
+NCLEX RN Enrichment/Inst 10 Month,NCLEX RN Prep Select,NUR-RN-PREPSELECT,10,Per Student Per Cohort,high,Prep Select / Enrichment-Inst
+NCLEX RN Enrichment/Inst 12 Month,NCLEX RN Prep Select,NUR-RN-PREPSELECT,12,Per Student Per Cohort,high,Prep Select / Enrichment-Inst

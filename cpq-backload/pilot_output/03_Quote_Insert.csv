@@ -1,0 +1,7 @@
+External_Id__c,SBQQ__Opportunity2__r.External_Id__c,SBQQ__Account__c,SBQQ__Primary__c,SBQQ__Type__c,SBQQ__Status__c,SBQQ__StartDate__c,SBQQ__EndDate__c,SBQQ__SubscriptionTerm__c,SBQQ__PaymentTerms__c,Billing_Model__c,Order_Form_Template__c,Fee_Payer__c,Final_Roster_Due_Day__c,Final_Term_Access_Tail_Months__c,Academic_Terms_Text__c
+Q-OPP-0064u00001IuYGy,OPP-0064u00001IuYGy,0014u000025P6J8,TRUE,Quote,Approved,2026-08-01,2028-08-01,25,Net 30,Per Learner Per Term,Nursing Integrated Curriculum,Customer,,3,
+Q-BP-OPP-0064u00001IuYGy-202701-NUR,BP-OPP-0064u00001IuYGy-202701-NUR,0014u000025P6J8,TRUE,Quote,Approved,2027-01-01,2028-08-31,20,Net 30,Per Learner Per Term,Nursing Integrated Curriculum,Customer,,3,
+Q-BP-OPP-0064u00001IuYGy-202708-NUR,BP-OPP-0064u00001IuYGy-202708-NUR,0014u000025P6J8,TRUE,Quote,Approved,2027-08-01,2028-08-31,13,Net 30,Per Learner Per Term,Nursing Integrated Curriculum,Customer,,3,
+Q-OPP-0064u00001FtBZc,OPP-0064u00001FtBZc,0014u000025P6JA,TRUE,Quote,Approved,2023-09-27,2027-09-30,49,Net 30,Per Student Per Cohort,NCLEX Institution Pay,Customer,14,3,
+Q-BP-OPP-0064u00001FtBZc-202702-NUR,BP-OPP-0064u00001FtBZc-202702-NUR,0014u000025P6JA,TRUE,Quote,Approved,2027-02-01,2027-11-30,10,Net 30,Per Student Per Cohort,NCLEX Institution Pay,Customer,14,3,
+Q-BP-OPP-0064u00001FtBZc-202709-NUR,BP-OPP-0064u00001FtBZc-202709-NUR,0014u000025P6JA,TRUE,Quote,Approved,2027-09-01,2028-08-31,12,Net 30,Per Student Per Cohort,NCLEX Institution Pay,Customer,14,3,

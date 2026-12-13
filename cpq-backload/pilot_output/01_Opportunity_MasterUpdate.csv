@@ -1,0 +1,3 @@
+Id,External_Id__c,Opportunity_Role__c,Billing_Model__c,Order_Form_Template__c,Contract_Years_Total__c,Contract_Value_TCV__c,OTC_Booking_Id__c,OTC_Contract_Id__c,Schedule_Coverage__c,Match_Method__c
+0064u00001IuYGy,OPP-0064u00001IuYGy,Master,Per Learner Per Term,Nursing Integrated Curriculum,2,22672.70,,,FY27 forecast lines only,account + date window (1 candidate) x9
+0064u00001FtBZc,OPP-0064u00001FtBZc,Master,Per Student Per Cohort,NCLEX Institution Pay,5,237500.00,,,Full history + out-years,account + date window (1 candidate) x9
