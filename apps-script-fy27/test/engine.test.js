@@ -2168,8 +2168,32 @@ function test82() {
   assert.strictEqual(st({ expectation: "Pending Contract" }, { holds: { "0014u00002AAAAA": { hold: E.FY27_HOLD_VALUE } } }).status, "Held by CSM", "hold wins");
   // flags: high value, rating, passed month, mix; flags never remove a client
   const fl = st({ forecastAmount: 150000, rating: "Red", forecastMonth: "2026-11", bookingType: "Mix" }).flags.join(" | ");
-  assert.ok(/High value/.test(fl) && /Rating is Red/.test(fl) && /Start month has passed/.test(fl) && /rebookings/.test(fl), fl);
+  assert.ok(/High value/.test(fl) && /Rating is Red/.test(fl) && /Start month has passed/.test(fl) && !/rebooking/i.test(fl), fl + " (and no word about rebookings: they are simply not asked for)");
   assert.strictEqual(st({ forecastAmount: 150000 }).status, "Ready", "a high value flag is only a flag: the CSM decides");
+  // only NEW cohorts are asked for: a rebooking cohort (it has a code in OTC), one already booked / submitted and one that needs no roster are left out of the list, the count, the $ and the cohort list
+  const part = (o) => Object.assign({ name: "Fall ABSN", product: "Total Prep", students: 10, amount: 1000, weighted: 800, chase: true }, o);
+  const mix = (parts, o) => ln(Object.assign({ bookingType: "Mix", cohortNames: parts.map((x) => x.name).join("; "), cohortParts: parts, partsFull: parts.reduce((t, x) => t + x.amount, 0), forecastAmount: parts.reduce((t, x) => t + x.amount, 0), weightedAmount: 0 }, o));
+  rows = E.FY27_rosterOutreach_([mix([part({ name: "May ABSN", students: 40, amount: 4000 }), part({ name: "Dec ABSN", students: 25, amount: 2500, chase: false }), part({ name: "Aug ABSN", students: 15, amount: 1500 })])], base);
+  assert.strictEqual(rows.length, 1); assert.strictEqual(rows[0].cohorts, "Total Prep: May ABSN; Aug ABSN (55 students, starts 2027-01)", rows[0].cohorts);
+  assert.strictEqual(rows[0].students, 55, "students of the new cohorts only"); assert.strictEqual(rows[0].value, 5500, "dollars of the new cohorts only"); assert.ok(!/rebooking/i.test(rows[0].flags.join(" ")));
+  assert.strictEqual(E.FY27_rosterOutreach_([mix([part({ chase: false }), part({ name: "Spring", chase: false })])], base).length, 0, "a line made only of rebookings / booked cohorts has nothing to ask for");
+  rows = E.FY27_rosterOutreach_([mix([part({ name: "Old", chase: false }), part({ name: "New", students: 12, amount: 1200 })], { key: "m1" }), ln({ key: "m2", productName: "Prep Select", cohortNames: "Spring RN", estStudents: 20, forecastAmount: 3000 })], base);
+  assert.deepStrictEqual(rows[0].keys, ["m1", "m2"]); assert.strictEqual(rows[0].students, 32); assert.strictEqual(rows[0].value, 4200);
+  assert.strictEqual(E.FY27_rosterOutreach_([mix([part({ name: "A", amount: 1000 }), part({ name: "B", amount: 1000, chase: false })], { forecastAmount: 3000 })], base)[0].value, 1500, "a CSM amount change keeps the proportions");
+
+  // through the engine: one billed month holding a rebooking cohort (OTC gives it a code) and a new one is a Mix line, and only the new one is asked for
+  {
+    const A = "0014u000025MIXAAA";
+    const t = tab({ "FULL ID": A + "AA", "Billing ID": "0013b00001MIX", "Account Name": "Mixed College", "Baseline Amount - Tableau": "2000" });
+    const o1 = otc({ "Full ID": A + "AA", "Account Name": "Mixed College", "cohort_name": "May 2027 ABSN", "Cohort Code (if present, then this is a rebooking)": "RC9", "Estimated or Actual Order Total": "1000", "Estimated # of Students": "10" });
+    const o2 = otc({ "Full ID": A + "AA", "Account Name": "Mixed College", "cohort_name": "Dec 2027 ABSN", "Estimated or Actual Order Total": "1000", "Estimated # of Students": "7" });
+    const r = E.FY27_buildForecast({ tableau: [t], otc: [o1, o2], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) }, CFG);
+    const mx = r.lines.filter((x) => x.accountName === "Mixed College");
+    assert.strictEqual(mx.length, 1, "both cohorts sit on one line"); assert.strictEqual(mx[0].bookingType, "Mix"); assert.strictEqual(mx[0].cohortParts.length, 2);
+    assert.deepStrictEqual(mx[0].cohortParts.map((x) => [x.name, x.chase]), [["May 2027 ABSN", false], ["Dec 2027 ABSN", true]]);
+    const ro = E.FY27_rosterOutreach_(r.lines, { today: "2027-01", nowStamp: "2027-01-05 08:00:00", windowMonths: 3, minDays: 14, contacts: {} });
+    assert.strictEqual(ro.length, 1); assert.ok(/Dec 2027 ABSN \(7 students/.test(ro[0].cohorts) && !/May 2027/.test(ro[0].cohorts), ro[0].cohorts); assert.strictEqual(ro[0].students, 7);
+  }
   // ordering: Ready first, then by CSM
   rows = E.FY27_rosterOutreach_([ln({ key: "x", fullId: "0014u00002BBBBBBBB", accountName: "Zed", csm: "Al" }), ln({ key: "y", fullId: "0014u00002CCCCCCCC", accountName: "Bee", csm: "Zo" }), ln({ key: "z" })],
     Object.assign({}, base, { contacts: { "0014u00002AAAAA": { email: "a@x" }, "0014u00002CCCCC": { email: "c@x" } } }));

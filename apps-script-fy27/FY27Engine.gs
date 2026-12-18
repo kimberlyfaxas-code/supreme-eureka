@@ -2458,6 +2458,11 @@ function FY27_mergeLines_(parts, makeLine) {
     return { slot: p.slotMonth || p.forecastMonth, base: Number(p.baselineAmount) || 0, F: Number(p.forecastAmount) || 0, W: Number(p.weightedAmount) || 0, category: p.expectation, reason: p.reason,
       credit: p.credit, isManual: !!p.isManual, source: p.forecastSource, baseRow: p.baseRow, segment: p.segment, product: p.productName };
   });
+  // each OTC cohort inside the line, for the roster outreach: only a NEW cohort needs a roster request. A rebooking (the cohort has a code in OTC), one already booked / submitted, or one that needs no roster is not asked for.
+  L.cohortParts = parts.filter(function (p) { return FY27_str_(p.cohortNames) !== ""; }).map(function (p) {
+    return { name: FY27_str_(p.cohortNames), product: FY27_str_(p.productName), students: Number(p.estStudents) || 0, amount: Number(p.forecastAmount) || 0, weighted: Number(p.weightedAmount) || 0,
+      chase: p.status !== "Booked" && FY27_str_(p.stage) === "Not started" && FY27_str_(p.cohortCodes) === "" && p.bookingType !== "Rebooking" && p.bookingType !== "Rebooking (assumed)" };
+  });
   L.catParts = partsBy("expectation", "(none)");
   L.segParts = partsBy("segment", "(cohort-backed or Tableau line)");
   L.partsFull = FY27_round2_(parts.reduce(function (t, p) { return t + (Number(p.forecastAmount) || 0); }, 0));
@@ -3061,19 +3066,34 @@ function FY27_rosterOutreach_(lines, o) {
     if (!FY27_str_(L.cohortNames)) return;
     const m = FY27_monthKey_(L.forecastMonth);
     if (!m || FY27_monthDiff_(m, o.today) > win) return;
+    // only the NEW cohorts of the line are asked for (a rebooking, an already booked / submitted cohort or one that needs no roster is left out); a line without cohort detail counts as one cohort
+    const cps = Array.isArray(L.cohortParts) ? L.cohortParts.filter(function (p) { return p.chase; }) : null;
+    if (cps && !cps.length) return;
+    const k = Array.isArray(L.cohortParts) && L.partsFull > 0 ? FY27_num_(L.forecastAmount) / L.partsFull : 1;   // a CSM amount change keeps the proportions
+    const use = cps || [{ name: FY27_str_(L.cohortNames), product: FY27_str_(L.productName), students: FY27_num_(L.estStudents), amount: FY27_num_(L.forecastAmount) / k, weighted: FY27_num_(L.weightedAmount) / k }];
     const id = FY27_id15_(L.fullId) || "name:" + FY27_str_(L.accountName);
     let c = by[id];
-    if (!c) { c = by[id] = { fullId: FY27_id15_(L.fullId), account: FY27_str_(L.accountName), parent: FY27_str_(L.parentAccount), csms: [], rating: FY27_str_(L.rating), firstMonth: m, cohorts: [], students: 0, value: 0, weighted: 0, keys: [], pending: false, mix: false, categories: {}, boxes: {} }; order.push(id); }
+    if (!c) { c = by[id] = { fullId: FY27_id15_(L.fullId), account: FY27_str_(L.accountName), parent: FY27_str_(L.parentAccount), csms: [], rating: FY27_str_(L.rating), firstMonth: m, cohorts: [], students: 0, value: 0, weighted: 0, keys: [], pending: false, categories: {}, boxes: {} }; order.push(id); }
     if (L.csm && c.csms.indexOf(L.csm) < 0) c.csms.push(L.csm);
     if (m < c.firstMonth) c.firstMonth = m;
-    const n = FY27_num_(L.estStudents);
-    c.students += n; c.value += FY27_num_(L.forecastAmount); c.weighted += FY27_num_(L.weightedAmount);
-    c.cohorts.push((FY27_str_(L.productName) ? L.productName + ": " : "") + FY27_str_(L.cohortNames) + " (" + (n > 0 ? n + " students, " : "") + "starts " + m + ")");
+    let lineStudents = 0, lineValue = 0;
+    const byProduct = {}, productOrder = [];
+    use.forEach(function (p) {
+      const pk = p.product || "";
+      if (!byProduct[pk]) { byProduct[pk] = { names: [], students: 0 }; productOrder.push(pk); }
+      byProduct[pk].names.push(p.name); byProduct[pk].students += p.students;
+      lineStudents += p.students; lineValue += p.amount * k;
+      c.weighted += p.weighted * k;
+    });
+    c.students += lineStudents; c.value += lineValue;
+    productOrder.forEach(function (pk) {
+      const b = byProduct[pk];
+      c.cohorts.push((pk ? pk + ": " : "") + b.names.join("; ") + " (" + (b.students > 0 ? b.students + " students, " : "") + "starts " + m + ")");
+    });
     if (L.key) c.keys.push(L.key);
     const box = FY27_mailboxOf_(L.productGroup, o.mailboxes);
-    if (box) c.boxes[box] = (c.boxes[box] || 0) + Math.max(FY27_num_(L.forecastAmount), 1);
+    if (box) c.boxes[box] = (c.boxes[box] || 0) + Math.max(lineValue, 1);
     if (L.expectation === "Pending Contract") c.pending = true;
-    if (L.bookingType === "Mix") c.mix = true;
   });
   const rank = { "Ready": 0, "No contact": 1, "Renewal first": 2, "Held by CSM": 3 };
   const rows = order.map(function (id) {
@@ -3084,7 +3104,6 @@ function FY27_rosterOutreach_(lines, o) {
     if (o.highValue > 0 && c.value >= o.highValue) flags.push("High value: consider sending it yourself");
     if (/^(red|gray|grey)$/i.test(c.rating)) flags.push("Rating is " + c.rating + ": consider a personal note");
     if (FY27_monthDiff_(c.firstMonth, o.today) < 0) flags.push("Start month has passed");
-    if (c.mix) flags.push("Some cohorts here are rebookings that need no roster");
     if (c.csms.length > 1) flags.push("More than one CSM on this client");
     const boxNames = Object.keys(c.boxes).sort(function (a, b) { return c.boxes[b] - c.boxes[a]; });
     if (boxNames.length > 1) flags.push("Has " + boxNames.join(" and ") + " lines: one email from the " + boxNames[0] + " inbox");
