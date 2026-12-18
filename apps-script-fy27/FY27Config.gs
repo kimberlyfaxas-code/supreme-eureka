@@ -51,6 +51,7 @@ const FY27_CFG = {
     ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",
+    Q4_OVERLAP: "Q4 Overlap Check",   // read-only: forecast-year OTC lines with no baseline that look like an order already in the Q4 2026 forecast (counted twice)
     BT_BEGINNING: "2026 Beginning Forecast Reference",
     BT_FINAL: "2026 Forecast Reference",
     BT_ACTUALS_2024: "2024 Actuals",
@@ -263,6 +264,11 @@ const FY27_CFG = {
     { name: "Not a real cohort - exclude", action: "remove" },
     { name: "Checked - correct", action: "note" }
   ],
+  // Q4 overlap check (Dec 18): an order placed in Q4 of the prior year for a cohort that starts early in the forecast year is counted in the prior year's forecast / bookings (it was the Q4
+  // baseline slot). OTC then shows the same cohort in the forecast year with no baseline to hold it, so it would be counted a second time and inflate Q1. Every OTC-only line (no baseline) in
+  // the first LAST_MONTH months of the forecast year is looked up in the prior year's Q4 (FROM_MONTH..12): the original baseline ("2026 Beginning Forecast Reference" tab) and the Q4 forecast
+  // ("2026 Forecast Reference" tab plus the carry tab), same account and product group. SAME_PCT / CLOSE_PCT say how close the dollars must be to read "Same dollars" / "Close dollars".
+  Q4_OVERLAP: { ENABLED: true, FROM_MONTH: 10, LAST_MONTH: 3, SAME_PCT: 0.10, CLOSE_PCT: 0.35 },
   COMBINE_GROUPS: ["MED COURSE", "ALLIED HEALTH COURSE", "IHUMAN"],
   FLAT_FEE_GROUPS: ["MED COURSE", "ALLIED HEALTH COURSE"],
   FLAT_FEE_OVERAGE_FRACTION: 0.15,

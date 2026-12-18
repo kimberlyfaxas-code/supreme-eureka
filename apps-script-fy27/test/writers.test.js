@@ -54,7 +54,7 @@ const ScriptApp = { getOAuthToken: () => "tok" };
 const GmailApp = { getAliases: () => ["med@example.com"] };
 Utilities.base64EncodeWebSafe = (b) => Buffer.from(b).toString("base64url"); Utilities.base64Encode = (b) => Buffer.from(b).toString("base64"); Utilities.newBlob = (str) => ({ getBytes: () => Buffer.from(str, "utf8") });
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", "UrlFetchApp", "ScriptApp", "GmailApp", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_ensureRollupSheet_, FY27_writeProductRollup_, FY27_pivotPlan_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writeQ4Overlap_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_ensureRollupSheet_, FY27_writeProductRollup_, FY27_pivotPlan_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -732,6 +732,25 @@ assert.strictEqual(ovWrites.length, 0);
   captured.length = 0;
   api.FY27_writePriorLossCheck_(ss, [], lines);   // empty list: a pointer to the paste tab, no throw
   assert.ok(/Paste last year/.test(captured.find((v) => v.length >= 5)[2][0]));
+}
+
+// Q4 Overlap Check tab
+{
+  const row = (o) => Object.assign({ status: "Q4 order still open", strength: "Same dollars", csm: "Pat", account: "Washburn University - DNP Program", productGroup: "IHUMAN", productName: "IHP Grad Cases", month: "2027-01", amount: 3000, weighted: 1650,
+    category: "At Risk", cohorts: "Spring 2027", q4Forecast: "Dec-26 iHP Traditional & OSCE Cases $3,135 (Expected)", q4ForecastAmount: 3135, q4Original: "Dec-26 $3,135", q4OriginalAmount: 3135, what: "Tag it.", fullId: "0014u000025P8YnAAK", key: "k1" }, o);
+  const overlap = { rows: [row({}), row({ key: "k2", status: "Q4 order already booked" }), row({ key: "k3", status: "Only in the original Q4 baseline", q4Forecast: "", q4ForecastAmount: 0 })],
+    byStatus: { "Q4 order still open": { n: 1, value: 3000 }, "Q4 order already booked": { n: 1, value: 3000 }, "Only in the original Q4 baseline": { n: 1, value: 3000 } } };
+  const sh = api.FY27_writeQ4Overlap_(ss, overlap, true);
+  const g = sheets[CFG.SHEETS.Q4_OVERLAP].grids[0];
+  assert.strictEqual(g.vals.length, 4, "header + 3 lines"); assert.deepStrictEqual(g.vals[0].slice(0, 2), ["Check", "Dollars"]); assert.strictEqual(g.vals[1][3], "Washburn University - DNP Program");
+  assert.ok(g.vals.slice(1).every((r) => r.length === g.vals[0].length), "every row as wide as the header");
+  assert.ok(g.vals.slice(1).every((r) => r.every((v) => typeof v !== "string" || v[0] !== "=")), "plain values only: no cell can be read as a formula");
+  assert.ok(sheets[CFG.SHEETS.Q4_OVERLAP].filterCreated && sheets[CFG.SHEETS.Q4_OVERLAP].protections.length >= 1, "filter and protection");
+  api.FY27_writeQ4Overlap_(ss, { rows: [], byStatus: {} }, true);
+  assert.ok(/No early-2027 OTC line/.test(sheets[CFG.SHEETS.Q4_OVERLAP].cells["1,1"]), "nothing found: one line");
+  api.FY27_writeQ4Overlap_(ss, { rows: [], byStatus: {} }, false);
+  assert.ok(/Nothing to compare with/.test(sheets[CFG.SHEETS.Q4_OVERLAP].cells["1,1"]), "no reference tabs: says what to add");
+  api.FY27_writeQ4Overlap_(ss, undefined, true);   // never throws on a missing result
 }
 
 assert.ok(sheets[CFG.SHEETS.OVERRIDES].writes.length >= 1, "overrides header written");

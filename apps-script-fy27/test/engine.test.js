@@ -2292,4 +2292,86 @@ function test82() {
   assert.strictEqual(res.bridge.reduce((t, x) => t + x.amount, 0), res.lines.reduce((t, L) => t + L.weightedAmount, 0), "splitting by product loses nothing");
 })();
 
+// Q4 overlap: an OTC cohort early in the forecast year (no baseline slot) that is the order already in the prior year's Q4
+(function () {
+  const OVL = Object.assign({}, CFG, { Q4_OVERLAP: Object.assign({}, CFG.Q4_OVERLAP) });
+  const A = "0014u000025WASHBU", B = "0014u000025OTHER1";
+  const line = (o) => Object.assign({ isManual: false, status: "Forecast", expectation: "At Risk", forecastAmount: 10000, weightedAmount: 5500, baselineAmount: 0, forecastSource: "OTC", forecastMonth: "2027-01", fullId: A + "AAA", studentOrgId: "0013b00001npT4o",
+    accountName: "Washburn University - DNP Program", productGroup: "IHUMAN", productName: "IHP Grad Cases", csm: "Courtney Cottom", cohortNames: "Spring 2027", key: "k1", flags: [] }, o);
+  const fin = (o) => Object.assign({ "Account Full ID": A + "AAA", "Student Org ID": "0013b00001npT4o", "Account Name": "Washburn University - DNP Program", "Product Group": "IHUMAN", "Product": "iHP Traditional & OSCE Cases",
+    "Forecast Month": "12/1/2026", "Forecast Amount": "9,500.00", "Forecast Category": "Expected (On time)" }, o);
+  const beg = (o) => Object.assign({ "Student Org ID": "0013b00001npT4o", "Forecast Line Type": "Forecast", "Account Name": "Washburn University - DNP Program", "Product Group": "IHUMAN", "Baseline Month": "Dec-26", "Baseline Amount": "$9,500.00", "Starting Forecast Amount": "$9,500.00" }, o);
+  const go = (lines, q4, o) => E.FY27_q4Overlap_(lines, q4, OVL, Object.assign({ flag: true }, o || {}));
+
+  // open Q4 order: the Washburn case (original baseline Dec-26 and the Q4 forecast both hold it)
+  let L = line({}); let r = go([L], { beginning: [beg()], final: [fin()], carry: [] });
+  assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0].status, "Q4 order still open"); assert.strictEqual(r.rows[0].strength, "Same dollars", "10,000 vs 9,500 is within 10%");
+  assert.strictEqual(r.rows[0].q4ForecastAmount, 9500); assert.strictEqual(r.rows[0].q4OriginalAmount, 9500);
+  assert.ok(/Dec-26 iHP Traditional & OSCE Cases \$9,500 \(Expected\)/.test(r.rows[0].q4Forecast), r.rows[0].q4Forecast);
+  assert.strictEqual(L.flags.length, 1); assert.ok(/^CHECK: possible duplicate of a Q4 2026 order that is still open/.test(L.flags[0])); assert.ok(/Duplicate order - exclude/.test(L.flags[0]));
+  assert.strictEqual(r.byStatus["Q4 order still open"].n, 1);
+
+  // the same order on the carry tab and the final tab counts once
+  r = go([line({})], { beginning: [], final: [fin()], carry: [fin()] });
+  assert.strictEqual(r.rows[0].q4ForecastAmount, 9500, "one Q4 line, not two");
+
+  // already booked in Q4 (Captured): counted in the prior year's bookings
+  L = line({ forecastAmount: 11295 }); r = go([L], { beginning: [], final: [fin({ "Forecast Month": "10/1/2026", "Forecast Amount": "11,295", "Forecast Category": "Captured - On Time" })], carry: [] });
+  assert.strictEqual(r.rows[0].status, "Q4 order already booked"); assert.ok(/already booked/.test(L.flags[0]));
+  // an open line wins over a booked one for the same account
+  r = go([line({})], { beginning: [], final: [fin({ "Forecast Month": "10/1/2026", "Forecast Category": "Captured - Late" }), fin()], carry: [] });
+  assert.strictEqual(r.rows[0].status, "Q4 order still open");
+
+  // only the original baseline had it: listed, not flagged
+  L = line({}); r = go([L], { beginning: [beg({ "Baseline Month": "Oct-26", "Starting Forecast Amount": "$400.00" })], final: [], carry: [] });
+  assert.strictEqual(r.rows[0].status, "Only in the original Q4 baseline"); assert.strictEqual(L.flags.length, 0);
+
+  // different dollars are still listed (the amount firms up), just ranked after the close ones
+  r = go([line({ forecastAmount: 40000, key: "a" }), line({ forecastAmount: 9400, key: "b" })], { beginning: [], final: [fin()], carry: [] });
+  assert.deepStrictEqual(r.rows.map((x) => [x.key, x.strength]), [["b", "Same dollars"], ["a", "Different dollars"]]);
+  assert.strictEqual(go([line({ forecastAmount: 12000 })], { beginning: [], final: [fin()], carry: [] }).rows[0].strength, "Close dollars");
+
+  // matching: same account via the org id or the name, same product group; nothing else
+  assert.strictEqual(go([line({ fullId: "", studentOrgId: "0013b00001npT4o" })], { beginning: [], final: [fin({ "Account Full ID": "" })], carry: [] }).rows.length, 1, "org id");
+  assert.strictEqual(go([line({ fullId: "", studentOrgId: "" })], { beginning: [], final: [fin({ "Account Full ID": "", "Student Org ID": "" })], carry: [] }).rows.length, 1, "name");
+  assert.strictEqual(go([line({ productGroup: "NURSING COURSE" })], { beginning: [beg()], final: [fin()], carry: [] }).rows.length, 0, "another product group");
+  assert.strictEqual(go([line({ fullId: B + "AAA", studentOrgId: "0013b0000OTHER", accountName: "Elsewhere College" })], { beginning: [beg()], final: [fin()], carry: [] }).rows.length, 0, "another account");
+
+  // which lines and Q4 rows count
+  const q4 = { beginning: [beg()], final: [fin()], carry: [] };
+  assert.strictEqual(go([line({ forecastMonth: "2027-04" })], q4).rows.length, 0, "only the first quarter");
+  assert.strictEqual(go([line({ forecastMonth: "2027-03" })], q4).rows.length, 1, "March is in");
+  assert.strictEqual(go([line({ baselineAmount: 500 })], q4).rows.length, 0, "a line with a baseline slot is not a double count");
+  assert.strictEqual(go([line({ forecastSource: "Tableau" })], q4).rows.length, 0, "baseline-only lines");
+  assert.strictEqual(go([line({ forecastSource: "OTC; Tableau", baselineAmount: 100 })], q4).rows.length, 0);
+  assert.strictEqual(go([line({ isManual: true })], q4).rows.length, 0, "manual add-ons");
+  assert.strictEqual(go([line({ expectation: "Not Expected", forecastAmount: 0 })], q4).rows.length, 0, "nothing to double count");
+  assert.strictEqual(go([line({})], { beginning: [beg({ "Baseline Month": "Sep-26" })], final: [fin({ "Forecast Month": "9/1/2026" })], carry: [] }).rows.length, 0, "Q3 is not Q4");
+  assert.strictEqual(go([line({})], { beginning: [beg({ "Forecast Line Type": "Adjustment" })], final: [fin({ "Forecast Category": "Not expected (Lost Account)" }), fin({ "Forecast Amount": "0" })], carry: [] }).rows.length, 0, "adjustments, not-expected and $0 rows");
+  assert.strictEqual(go([line({})], { beginning: [], final: [], carry: [] }).rows.length, 0, "no reference rows, no result");
+  OVL.Q4_OVERLAP.ENABLED = false; assert.strictEqual(go([line({})], q4).rows.length, 0, "switched off"); OVL.Q4_OVERLAP.ENABLED = true;
+  assert.strictEqual(go([line({})], q4, { flag: false }).rows.length, 1); const quiet = line({}); go([quiet], q4, { flag: false }); assert.strictEqual(quiet.flags.length, 0, "no flag unless asked");
+
+  // a cohort already marked "Checked - correct" is settled: listed as checked, no flag
+  const done = line({}); r = go([done], q4, { tagOf: () => "Checked - correct" });
+  assert.strictEqual(r.rows[0].status, "Checked - correct (tagged)"); assert.strictEqual(done.flags.length, 0);
+
+  // through the whole build: the flag reaches the line and the Review list, and the result carries the list
+  const tb = tab({ "FULL ID": A + "AAA", "Billing ID": "0013b00001npT4o", "Account Name": "Washburn University - DNP Program", "Product Group": "IHUMAN", "Product Name": "IHP Grad Cases",
+    "Baseline Booking Month - Tableau": "8/1/2026", "Forecast Month - Tableau": "8/1/2027", "Baseline Amount - Tableau": "2640" });
+  const cohort = otc({ "Full ID": A + "AAA", "Account Name": "Washburn University - DNP Program", "Product Name": "IHP Grad Cases", "Product Group": "IHUMAN", "cohort_name": "Spring 2027", "order_estimated_start_date": "2027-01-15",
+    "Estimated # of Students": "20", "Price Per Student": "150", "Estimated or Actual Order Total": "3000" });
+  const input = { tableau: [tb], otc: [cohort], salesforce: [], overrides: [], adjustments: [], now: new Date(2026, 10, 23) };
+  const base = E.FY27_buildForecast(input, CFG);
+  assert.strictEqual(base.q4Overlap.rows.length, 0, "no reference tabs, no check");
+  const full = E.FY27_buildForecast(Object.assign({}, input, { q4Final: [fin({ "Forecast Amount": "3,000.00" })], q4Beginning: [beg()] }), CFG);
+  const ov = full.q4Overlap.rows;
+  assert.strictEqual(ov.length, 1, JSON.stringify(full.lines.map((x) => [x.forecastSource, x.forecastMonth, x.forecastAmount, x.baselineAmount])));
+  assert.strictEqual(ov[0].month, "2027-01"); assert.strictEqual(ov[0].status, "Q4 order still open");
+  const fl = full.lines.filter((x) => x.forecastMonth === "2027-01")[0];
+  assert.ok(fl.flags.some((f) => /possible duplicate of a Q4 2026 order/.test(f)));
+  assert.ok(full.review.some((x) => /possible duplicate of a Q4 2026 order/.test(x.flag) && x.severity === "Medium"), "it is on the Review list at Medium");
+  assert.strictEqual(full.lines.reduce((t, x) => t + x.forecastAmount, 0), base.lines.reduce((t, x) => t + x.forecastAmount, 0), "flagging changes no dollars");
+})();
+
 console.log("all engine tests passed");

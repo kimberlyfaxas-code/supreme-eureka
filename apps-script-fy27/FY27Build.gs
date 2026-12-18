@@ -171,6 +171,9 @@ function FY27_runOnce_() {
     FY27_addLinkIds_(ihpSheet, ihp.rows);
     const carrySheet = ss.getSheetByName(cfg.SHEETS.CARRY);                                    // optional: current prior-year Nov/Dec forecast
     const carry = carrySheet ? FY27_gridToRows_(carrySheet.getDataRange().getValues()) : { rows: [] };
+    const q4BegSheet = ss.getSheetByName(cfg.SHEETS.BT_BEGINNING), q4FinSheet = ss.getSheetByName(cfg.SHEETS.BT_FINAL);   // optional: last year's original and final forecast (Q4 overlap check, backtest, retention)
+    const q4Beginning = q4BegSheet ? FY27_gridToRows_(q4BegSheet.getDataRange().getValues()).rows : [];
+    const q4Final = q4FinSheet ? FY27_gridToRows_(q4FinSheet.getDataRange().getValues()).rows : [];
     const rawSheet = ss.getSheets().filter(function (s) { return s.getName().indexOf(cfg.SHEETS.RAW_HISTORY_PREFIX) === 0; })[0];
     let rawGrid = null;   // read once; the repair below fixes it in place, so the same grid feeds the build
     if (rawSheet) {   // Sheets turns pasted "Jan-24" into a date; write the text back so the tab itself reads correctly (the build reads either way)
@@ -200,7 +203,7 @@ function FY27_runOnce_() {
     ss.toast("Building forecast (" + tableau.rows.length + " baseline rows, " + otc.rows.length + " OTC rows)...", "FY27 Forecast", 8);
     const input = {
       tableau: tableau.rows, otc: otc.rows, salesforce: sf.rows, overrides: ov.rows,
-      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, merges: merges.rows, rollups: rollups.rows, history: rawHistory, baselineTags: tags.rows, otcTags: otcTags.rows, ihpActive: ihp.rows, now: new Date()
+      adjustments: adjustments.rows, manual: manual.rows, carry: carry.rows, q4Beginning: q4Beginning, q4Final: q4Final, merges: merges.rows, rollups: rollups.rows, history: rawHistory, baselineTags: tags.rows, otcTags: otcTags.rows, ihpActive: ihp.rows, now: new Date()
     };
     const result = FY27_buildForecast(input, cfg);
     T.mark("forecast engine");
@@ -216,8 +219,7 @@ function FY27_runOnce_() {
         retention.models = FY27_retentionModels_(input, cfg, result, modelResults);
       }
       if (rawSheet) retention.history = FY27_historicalRetention_(rawHistory, FY27_addMonths_(result.stats.actualsThrough, -1));
-      const refSheet = ss.getSheetByName(cfg.SHEETS.BT_FINAL);
-      const refRows = refSheet ? FY27_gridToRows_(refSheet.getDataRange().getValues()).rows : null;      // read once, used twice
+      const refRows = q4FinSheet ? q4Final : null;      // read once at the top (also feeds the Q4 overlap check)
       if (refRows) retention.team2026 = FY27_team2026Retention_(refRows);
       // the same comparison for each product group (a group that is doing badly hides inside the overall rate)
       if (cfg.RETENTION_MODELS) {
@@ -241,6 +243,7 @@ function FY27_runOnce_() {
     T.mark("review tabs");
     FY27_writePendingContracts_(ss, result.lines);
     FY27_writePendingSummary_(ss, result.lines);
+    try { FY27_writeQ4Overlap_(ss, result.q4Overlap, !!(q4BegSheet || q4FinSheet || carrySheet)); } catch (q4Err) { ss.toast("Q4 Overlap Check skipped: " + q4Err.message, "FY27 Forecast", 10); }
     try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     T.mark("dashboard");
     const split = FY27_splitAdjustmentLines_(result.lines, ov.rows, cfg.CSM_SHOW_ADJUSTMENTS);
@@ -276,6 +279,9 @@ function FY27_runOnce_() {
       result.lines.length + " forecast rows (" + result.detail.length + " detail), " + result.review.length + " flags, total $" +
       Math.round(result.stats.total).toLocaleString() + ". See '" + cfg.SHEETS.REVIEW + "'. Slowest: " + T.top(7) + ".",
       "FY27 Forecast", 25);
+    const q4o = result.q4Overlap && result.q4Overlap.byStatus || {};
+    const q4n = ((q4o[FY27_Q4_STATUS_OPEN] || {}).n || 0) + ((q4o[FY27_Q4_STATUS_BOOKED] || {}).n || 0);
+    if (q4n) ss.toast(q4n + " early-" + cfg.FORECAST_YEAR + " OTC lines may already be an order in the Q4 " + (cfg.FORECAST_YEAR - 1) + " forecast (counted twice). Review them on '" + cfg.SHEETS.Q4_OVERLAP + "'.", "FY27 Forecast", 20);
     if (tableWarn) ss.toast(tableWarn, "FY27 Forecast - action needed", 60);
   } finally {
     FY27_TIMER_ = null;
@@ -1622,6 +1628,52 @@ function FY27_writePendingContracts_(ss, lines) {
   sh.getRange(1, colOf("Months Past End")).setNote("Months between the contract end and the forecast month (blank when OTC has no contract end date). The age buckets in the Age Bucket column and on the Pending Summary tab use it.");
   sh.getRange(1, colOf("Forecast $ (full)")).setNote("A pending contract has ended, or has no contract in OTC yet, so renewal is likely but unsigned. " + a.rows.length + " lines, " + a.accounts +
     " accounts, $" + Math.round(a.full).toLocaleString() + " at full value, $" + Math.round(a.weighted).toLocaleString() + " weighted (weight by the account's rating). To change a line, use the CSM Forecast tab.");
+  return sh;
+}
+
+/**
+ * Q4 Overlap Check (read-only): OTC lines early in the forecast year with no baseline slot that match an order in the prior year's Q4 (the original baseline, or the Q4 forecast, still open or already
+ * booked), same account and product group. An order placed in Q4 for a cohort that starts in Q1 is in the prior year's numbers; OTC shows it again in the forecast year, so Q1 would count it twice.
+ * Tag the cohort "Duplicate order - exclude" on the OTC Review tab when it is the same order (the line then drops out at the next refresh).
+ */
+function FY27_writeQ4Overlap_(ss, overlap, haveRefs) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.Q4_OVERLAP) || ss.insertSheet(cfg.SHEETS.Q4_OVERLAP);
+  const existingFilter = sh.getFilter();
+  if (existingFilter) existingFilter.remove();
+  FY27_clearSheet_(sh, true);
+  if (!haveRefs) { sh.getRange(1, 1).setValue("Nothing to compare with: add the '" + cfg.SHEETS.BT_BEGINNING + "' and '" + cfg.SHEETS.BT_FINAL + "' tabs (last year's original and final forecast) and refresh."); return sh; }
+  const rows = overlap && overlap.rows || [];
+  if (!rows.length) { sh.getRange(1, 1).setValue("No early-" + cfg.FORECAST_YEAR + " OTC line (without a baseline) matches an order in Q4 " + (cfg.FORECAST_YEAR - 1) + " at this refresh."); return sh; }
+  const H = FY27_Q4_HEADER, col = function (h) { return H.indexOf(h) + 1; };
+  const out = [H];
+  rows.forEach(function (r) {
+    out.push([r.status, r.strength, r.csm, r.account, r.productGroup, r.productName, r.month ? FY27_monthToDate_(r.month) : "", r.amount, r.weighted, r.category, r.cohorts,
+      r.q4Forecast, r.q4ForecastAmount || "", r.q4Original, r.q4OriginalAmount || "", r.what, r.fullId, r.key]);
+  });
+  sh.getRange(1, 1, out.length, H.length).setValues(out);
+  sh.setFrozenRows(1); sh.setFrozenColumns(4);
+  sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
+  FY27_formatColumns_(sh, 2, rows.length, [[col("Forecast Month"), "mmm-yy"], [col("Forecast $"), "$#,##0"], [col("Weighted $"), "$#,##0"], [col("Q4 forecast $"), "$#,##0"], [col("Q4 original $"), "$#,##0"]]);
+  const widths = { "Check": 170, "Dollars": 100, "CSM": 110, "Account": 220, "Product Group": 110, "Product": 170, "Forecast Month": 70, "Forecast $": 85, "Weighted $": 85, "Forecast Category": 90,
+    "Cohorts": 260, "Q4 forecast (current)": 280, "Q4 forecast $": 85, "Q4 original baseline": 200, "Q4 original $": 85, "What to do": 380, "Full ID": 140, "Line Key": 60 };
+  FY27_setWidths_(sh, H.map(function (h) { return widths[h] || 90; }));
+  const colour = {}; colour[FY27_Q4_STATUS_OPEN] = "#F4CCCC"; colour[FY27_Q4_STATUS_BOOKED] = "#FCE5CD"; colour[FY27_Q4_STATUS_ORIG] = "#EFEFEF"; colour[FY27_Q4_STATUS_CHECKED] = "#D9EAD3";
+  let start = 0;
+  for (let i = 1; i <= rows.length; i++) {
+    if (i === rows.length || rows[i].status !== rows[start].status) { sh.getRange(2 + start, 1, i - start, 2).setBackground(colour[rows[start].status] || "#FFFFFF"); start = i; }
+  }
+  sh.getRange(1, 1, out.length, H.length).createFilter();
+  sh.hideColumns(col("Line Key"));
+  FY27_protectCalc_(sh, []);
+  const bs = overlap.byStatus || {};
+  const part = function (k) { return bs[k] ? bs[k].n + " lines, $" + Math.round(bs[k].value).toLocaleString() : "none"; };
+  sh.getRange(1, col("Check")).setNote("OTC lines in the first " + (cfg.Q4_OVERLAP.LAST_MONTH || 3) + " months of " + cfg.FORECAST_YEAR + " with no baseline, matched to the same account and product group in Q4 " + (cfg.FORECAST_YEAR - 1) +
+    ".\n" + FY27_Q4_STATUS_OPEN + ": " + part(FY27_Q4_STATUS_OPEN) + " (the Q4 forecast line is still waiting on an order; this cohort is probably that order).\n" + FY27_Q4_STATUS_BOOKED + ": " + part(FY27_Q4_STATUS_BOOKED) +
+    " (the order was booked in Q4, so it is in " + (cfg.FORECAST_YEAR - 1) + " bookings).\n" + FY27_Q4_STATUS_ORIG + ": " + part(FY27_Q4_STATUS_ORIG) + " (weak: only the original baseline had it).\n" +
+    "Nothing here changes the forecast. When it is the same order, tag the cohort 'Duplicate order - exclude' on the OTC Review tab. The first two groups also carry a CHECK flag on the CSM Forecast line.");
+  sh.getRange(1, col("Dollars")).setNote("Same dollars = this line is within " + Math.round((cfg.Q4_OVERLAP.SAME_PCT || 0.1) * 100) + "% of a Q4 amount (or the sum of the Q4 lines). Close dollars = within " + Math.round((cfg.Q4_OVERLAP.CLOSE_PCT || 0.35) * 100) +
+    "%. Different dollars can still be the same order (the amount changes as the cohort size firms up), so look at the product and cohort too.");
   return sh;
 }
 
