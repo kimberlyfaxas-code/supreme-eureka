@@ -167,10 +167,10 @@ function FY27_runOnce_() {
         const rawRows = FY27_gridToRows_(otc2Sheet.getDataRange().getValues()).rows;
         const checkSh = ss.getSheetByName(cfg.SHEETS.OTC2_CHECK);
         const typedRows = checkSh && checkSh.getLastRow() > 1 ? FY27_gridToRows_(checkSh.getDataRange().getValues()).rows : [];
-        otc2 = FY27_otc2Rows_(rawRows, otc.rows, sf.rows, typedRows, cfg);
+        otc2 = FY27_otc2Rows_(rawRows, otc.rows, sf.rows, typedRows, cfg, tableau.rows);
         otc.rows = otc2.main.concat(otc2.rows);
         const st = otc2.stats;
-        ss.toast("OTC 2 ('" + otc2Sheet.getName() + "'): " + st.added + " orders added ($" + Math.round(st.addedValue).toLocaleString() + ")" + (st.held ? ", " + st.held + " held back (no account match)" : "") +
+        ss.toast("OTC 2 ('" + otc2Sheet.getName() + "'): " + st.added + " orders added ($" + Math.round(st.addedValue).toLocaleString() + ")" + (st.held ? ", " + st.held + " held back (no account match)" : "") + (st.black ? ", " + st.black + " skipped (Black accounts)" : "") +
           (st.conflicts ? ", " + st.conflicts + " contracts under different accounts" : "") + ". See the '" + cfg.SHEETS.OTC2_CHECK + "' tab.", "FY27 Forecast", 15);
       }
     } catch (o2Err) { otc2 = null; ss.toast("OTC 2 skipped: " + o2Err.message, "FY27 Forecast", 15); }
@@ -1718,7 +1718,7 @@ function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
   rows.forEach(function (r) {
     const todo = r.type === "Contract owner differs" ? r.why
       : r.status === "Needs Full ID" ? r.why + " (these orders are NOT in the forecast yet)"
-      : r.status === "Partly added" ? r.why : "Added to the forecast as source 'OTC 2'.";
+      : r.status === "Partly added" || r.status === "Not added (Black)" ? r.why : "Added to the forecast as source 'OTC 2'.";
     out.push([r.type, r.status, r.school, r.contractId, r.account, r.fullId, r.suggested || "", r.how, r.orders, r.added, r.held, r.students || "", r.amount, r.first ? FY27_monthToDate_(r.first) : "", r.last ? FY27_monthToDate_(r.last) : "", todo, r.typedId || "", r.move || ""]);
   });
   ["Contract ID", "Full ID used", "Suggested Full ID", "Your Full ID", "Move?"].forEach(function (h) { sh.getRange(1, col(h), out.length, 1).setNumberFormat("@"); });   // IDs and contract numbers stay text (a typed ID is not turned into a number)
@@ -1727,7 +1727,7 @@ function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
   sh.setFrozenRows(1); sh.setFrozenColumns(3);
   sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
   FY27_markInputColumns_(sh, [col("Your Full ID"), col("Move?")], rows.length);
-  const colour = { "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
+  const colour = { "Not added (Black)": "#D9D9D9", "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
   rows.forEach(function (r, i) { sh.getRange(2 + i, 2).setBackground(colour[r.status] || "#FFFFFF"); });
   const widths = { "Type": 140, "Status": 100, "School": 240, "Contract ID": 70, "Account used": 240, "Full ID used": 140, "Suggested Full ID": 140, "How matched": 220, "Orders": 55, "Added": 55, "Held back": 60, "Est. students": 70, "Order $": 85, "First start": 65, "Last start": 65, "What to do": 420, "Your Full ID": 150, "Move?": 60 };
   FY27_setWidths_(sh, H.map(function (h) { return widths[h] || 90; }));

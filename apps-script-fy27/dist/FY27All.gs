@@ -1397,10 +1397,10 @@ function FY27_otc2Share_(a, b) {
  * (the one in "Your Full ID", else the suggested one).
  * Returns { main, rows, review, stats }: main = the main OTC rows (a few re-assigned), rows = the OTC 2 rows to add, review = one entry per school + contract.
  */
-function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
+function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
   const oc = cfg.OTC2 || {};
   const from = oc.FROM_MONTH || "";
-  const res = { main: otcRows || [], rows: [], review: [], stats: { raw: (rawRows || []).length, considered: 0, alreadyThere: 0, added: 0, addedValue: 0, held: 0, heldValue: 0, flaggedDne: 0, conflicts: 0, moved: 0, movedRows: 0 } };
+  const res = { main: otcRows || [], rows: [], review: [], stats: { raw: (rawRows || []).length, considered: 0, alreadyThere: 0, added: 0, addedValue: 0, held: 0, heldValue: 0, flaggedDne: 0, conflicts: 0, moved: 0, movedRows: 0, black: 0, blackValue: 0 } };
   if (!rawRows || !rawRows.length) return res;
   const unique = function (map, key, val) { if (!key || !val) return; (map[key] = map[key] || {})[val] = true; };
   const only = function (map, key) { const k = map[key] ? Object.keys(map[key]) : []; return k.length === 1 ? k[0] : ""; };
@@ -1442,6 +1442,13 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
     seeLong(r["FULL ID"]);
     unique(sfName, FY27_nameKey_(r["Account Name"]), id);
     if (id && !nameOf[id]) nameOf[id] = FY27_str_(r["Account Name"]);
+  });
+  // a Black account (rating from the Tableau Bookings tab) is gone: its future orders were taken out of OTC on purpose, so they are not added back
+  const black = {};
+  const rated = {};
+  (tableauRows || []).concat(sfRows || []).forEach(function (r) {           // the Tableau tab's rating wins; the Salesforce tab fills in when it is blank (as the main build does)
+    const id = FY27_id15_(r["FULL ID"]), rt = FY27_str_(r["Rating"]).toLowerCase();
+    if (id && rt && rated[id] === undefined) { rated[id] = rt; if (rt === "black") black[id] = true; }
   });
   const resolveName = function (school) { return only(byName, FY27_nameKey_(school)) || only(sfName, FY27_nameKey_(school)); };
 
@@ -1513,7 +1520,8 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
     else why = "No account with this name: type the Full ID";
     const accountName = (full && nameOf[full]) || g.school;
     let added = 0, heldUnknown = 0;
-    if (full) {
+    const isBlack = !!(full && black[full]);
+    if (full && !isBlack) {
       g.rows.forEach(function (r) {
         const type = FY27_str_(r["product_type"]);
         const a = prodByCodeType[FY27_str_(r["product_code"]) + "|" + type] || prodByCode[FY27_str_(r["product_code"])];
@@ -1539,12 +1547,13 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
         added++; res.stats.addedValue += FY27_num_(r["total"]);
       });
     }
-    const held = full ? heldUnknown : g.orders;
-    if (!full) { res.stats.held += g.orders; res.stats.heldValue += g.amount; }
+    const held = isBlack ? 0 : full ? heldUnknown : g.orders;
+    if (isBlack) { res.stats.black += g.orders; res.stats.blackValue += g.amount; why = "Rated Black in Tableau: its future orders were taken out of OTC on purpose, so they are not added back."; }
+    else if (!full) { res.stats.held += g.orders; res.stats.heldValue += g.amount; }
     else if (heldUnknown) { res.stats.held += heldUnknown; why = heldUnknown + " order(s) have a product code the main OTC tab has never seen (not added)"; }
     res.stats.added += added;
     res.review.push({ type: "Missing orders", school: g.school, contractId: g.contractId, bookingId: g.bookingId, account: accountName, fullId: L18(full), suggested: "", how: how, orders: g.orders, added: added, held: held, students: g.students, amount: Math.round(g.amount), first: g.first, last: g.last,
-      status: !full ? "Needs Full ID" : heldUnknown ? "Partly added" : "Added", why: why, typedId: L18(g.typedId), move: "" });
+      status: isBlack ? "Not added (Black)" : !full ? "Needs Full ID" : heldUnknown ? "Partly added" : "Added", why: why, typedId: L18(g.typedId), move: "" });
   });
   const rank = function (x) { return x.type === "Contract owner differs" ? 0 : x.status === "Needs Full ID" ? 1 : 2; };
   res.review.sort(function (a, b) { return rank(a) - rank(b) || b.amount - a.amount; });
@@ -4219,10 +4228,10 @@ function FY27_runOnce_() {
         const rawRows = FY27_gridToRows_(otc2Sheet.getDataRange().getValues()).rows;
         const checkSh = ss.getSheetByName(cfg.SHEETS.OTC2_CHECK);
         const typedRows = checkSh && checkSh.getLastRow() > 1 ? FY27_gridToRows_(checkSh.getDataRange().getValues()).rows : [];
-        otc2 = FY27_otc2Rows_(rawRows, otc.rows, sf.rows, typedRows, cfg);
+        otc2 = FY27_otc2Rows_(rawRows, otc.rows, sf.rows, typedRows, cfg, tableau.rows);
         otc.rows = otc2.main.concat(otc2.rows);
         const st = otc2.stats;
-        ss.toast("OTC 2 ('" + otc2Sheet.getName() + "'): " + st.added + " orders added ($" + Math.round(st.addedValue).toLocaleString() + ")" + (st.held ? ", " + st.held + " held back (no account match)" : "") +
+        ss.toast("OTC 2 ('" + otc2Sheet.getName() + "'): " + st.added + " orders added ($" + Math.round(st.addedValue).toLocaleString() + ")" + (st.held ? ", " + st.held + " held back (no account match)" : "") + (st.black ? ", " + st.black + " skipped (Black accounts)" : "") +
           (st.conflicts ? ", " + st.conflicts + " contracts under different accounts" : "") + ". See the '" + cfg.SHEETS.OTC2_CHECK + "' tab.", "FY27 Forecast", 15);
       }
     } catch (o2Err) { otc2 = null; ss.toast("OTC 2 skipped: " + o2Err.message, "FY27 Forecast", 15); }
@@ -5770,7 +5779,7 @@ function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
   rows.forEach(function (r) {
     const todo = r.type === "Contract owner differs" ? r.why
       : r.status === "Needs Full ID" ? r.why + " (these orders are NOT in the forecast yet)"
-      : r.status === "Partly added" ? r.why : "Added to the forecast as source 'OTC 2'.";
+      : r.status === "Partly added" || r.status === "Not added (Black)" ? r.why : "Added to the forecast as source 'OTC 2'.";
     out.push([r.type, r.status, r.school, r.contractId, r.account, r.fullId, r.suggested || "", r.how, r.orders, r.added, r.held, r.students || "", r.amount, r.first ? FY27_monthToDate_(r.first) : "", r.last ? FY27_monthToDate_(r.last) : "", todo, r.typedId || "", r.move || ""]);
   });
   ["Contract ID", "Full ID used", "Suggested Full ID", "Your Full ID", "Move?"].forEach(function (h) { sh.getRange(1, col(h), out.length, 1).setNumberFormat("@"); });   // IDs and contract numbers stay text (a typed ID is not turned into a number)
@@ -5779,7 +5788,7 @@ function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
   sh.setFrozenRows(1); sh.setFrozenColumns(3);
   sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
   FY27_markInputColumns_(sh, [col("Your Full ID"), col("Move?")], rows.length);
-  const colour = { "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
+  const colour = { "Not added (Black)": "#D9D9D9", "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
   rows.forEach(function (r, i) { sh.getRange(2 + i, 2).setBackground(colour[r.status] || "#FFFFFF"); });
   const widths = { "Type": 140, "Status": 100, "School": 240, "Contract ID": 70, "Account used": 240, "Full ID used": 140, "Suggested Full ID": 140, "How matched": 220, "Orders": 55, "Added": 55, "Held back": 60, "Est. students": 70, "Order $": 85, "First start": 65, "Last start": 65, "What to do": 420, "Your Full ID": 150, "Move?": 60 };
   FY27_setWidths_(sh, H.map(function (h) { return widths[h] || 90; }));

@@ -2440,6 +2440,10 @@ function test82() {
   // the ID typed on the OTC 2 Check tab is used
   r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()], [{ Type: "Missing orders", School: "Brand New College", "Contract ID": "7000", "Your Full ID": A + "ZZZ" }]);
   assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0]["Full ID"], i15(A + "ZZZ")); assert.strictEqual(r.review[0].typedId, A + "ZZZ", "a typed ID is shown as typed"); assert.strictEqual(r.review[0].status, "Added");
+  // a Black account's future orders were taken out of OTC on purpose: not added back
+  r = E.FY27_otc2Rows_([raw()], [main()], [sfRow], [], CFG, [{ "FULL ID": FH, "Rating": "Black" }]);
+  assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Not added (Black)"); assert.strictEqual(r.stats.black, 1); assert.strictEqual(r.stats.held, 0);
+  assert.strictEqual(E.FY27_otc2Rows_([raw()], [main()], [sfRow], [], CFG, [{ "FULL ID": FH, "Rating": "Gray" }]).rows.length, 1, "only Black is skipped");
   // an unknown product code is held back
   r = go([raw({ product_code: "ZZZ" })], [main()]); assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Partly added"); assert.strictEqual(r.stats.held, 1);
 
