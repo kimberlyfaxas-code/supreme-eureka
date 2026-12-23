@@ -2439,7 +2439,7 @@ function test82() {
   assert.strictEqual(r.rows.length, 0); assert.ok(/2 different accounts/.test(r.review[0].why), "ambiguous name");
   // the ID typed on the OTC 2 Check tab is used
   r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()], [{ Type: "Missing orders", School: "Brand New College", "Contract ID": "7000", "Your Full ID": A + "ZZZ" }]);
-  assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0]["Full ID"], i15(A + "ZZZ")); assert.strictEqual(r.review[0].typedId, i15(A + "ZZZ")); assert.strictEqual(r.review[0].status, "Added");
+  assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0]["Full ID"], i15(A + "ZZZ")); assert.strictEqual(r.review[0].typedId, A + "ZZZ", "a typed ID is shown as typed"); assert.strictEqual(r.review[0].status, "Added");
   // an unknown product code is held back
   r = go([raw({ product_code: "ZZZ" })], [main()]); assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Partly added"); assert.strictEqual(r.stats.held, 1);
 
@@ -2447,7 +2447,7 @@ function test82() {
   const wrong = main({ "Full ID": ME, "Account Name": "University of Maine - Orono", "Contract ID": "6512", "Contract End Date": "2028-05-01", booking_id: "PO-2604-0052152", order_estimated_start_date: "2027-02-01", "Estimated or Actual Order Total": "1990" });
   r = go([raw()], [wrong]);
   const cf = r.review.filter((v) => v.type === "Contract owner differs");
-  assert.strictEqual(cf.length, 1); assert.strictEqual(cf[0].contractId, "6512"); assert.strictEqual(cf[0].fullId, i15(ME)); assert.strictEqual(cf[0].suggested, i15(FH)); assert.strictEqual(cf[0].status, "Check");
+  assert.strictEqual(cf.length, 1); assert.strictEqual(cf[0].contractId, "6512"); assert.strictEqual(cf[0].fullId, ME, "the review tab shows the 18-character ID"); assert.strictEqual(cf[0].suggested, FH); assert.strictEqual(ME.length, 18); assert.strictEqual(cf[0].status, "Check");
   assert.strictEqual(i15(r.main[0]["Full ID"]), i15(ME), "nothing moves until the user says Yes"); assert.strictEqual(r.rows.length, 0, "the order is already there (under Maine)");
   const yes = [{ Type: "Contract owner differs", School: "Fort Hays State University", "Contract ID": "6512", "Move?": "Yes" }];
   r = go([raw()], [wrong], yes);

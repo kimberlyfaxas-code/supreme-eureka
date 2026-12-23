@@ -1406,11 +1406,16 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
   const only = function (map, key) { const k = map[key] ? Object.keys(map[key]) : []; return k.length === 1 ? k[0] : ""; };
   const many = function (map, key) { return map[key] ? Object.keys(map[key]).length : 0; };
   const cId = function (r) { return FY27_str_(FY27_pick_(r, ["Contract ID", "contract_id"])); };
+  // matching is by the 15-character ID; the review tab shows the full 18-character ID wherever the data has it
+  const long = {};
+  const seeLong = function (v) { const t = FY27_str_(v); if (t.length > 15 && !long[t.slice(0, 15)]) long[t.slice(0, 15)] = t; };
+  const L18 = function (id) { return id ? long[FY27_id15_(id)] || id : ""; };
 
   // what the main OTC tab already has
   const have = {}, byContract = {}, byBooking = {}, byName = {}, nameOf = {}, prodByCodeType = {}, prodByCode = {}, mainOfContract = {};
   (otcRows || []).forEach(function (r) {
     const full = FY27_id15_(FY27_pick_(r, ["Full ID", "account_business_org_id"]));
+    seeLong(FY27_pick_(r, ["Full ID", "account_business_org_id"]));
     const contract = cId(r), booking = FY27_str_(r["booking_id"]), code = FY27_str_(r["product_code"]);
     const k = (booking || "c" + contract) + "|" + code + "|" + FY27_monthKey_(FY27_pick_(r, ["order_estimated_start_date"]));
     have[k] = (have[k] || 0) + 1;
@@ -1434,6 +1439,7 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
   const sfName = {};
   (sfRows || []).forEach(function (r) {
     const id = FY27_id15_(r["FULL ID"]);
+    seeLong(r["FULL ID"]);
     unique(sfName, FY27_nameKey_(r["Account Name"]), id);
     if (id && !nameOf[id]) nameOf[id] = FY27_str_(r["Account Name"]);
   });
@@ -1442,7 +1448,7 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
   // what the user typed on the OTC 2 Check tab
   const typed = {}, moveYes = {};
   (matchRows || []).forEach(function (m) {
-    const id = FY27_id15_(m["Your Full ID"]), contract = FY27_str_(m["Contract ID"]);
+    const id = FY27_str_(m["Your Full ID"]), contract = FY27_str_(m["Contract ID"]);       // kept as typed; matched on its first 15 characters
     if (FY27_str_(m["Type"]) === "Contract owner differs") { if (/^y/i.test(FY27_str_(m["Move?"]))) moveYes[contract] = id || "yes"; }
     else if (id) typed[FY27_nameKey_(m["School"]) + "|" + contract] = id;
   });
@@ -1458,12 +1464,12 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
     const school = schools[0], suggested = resolveName(school);
     let status = "Check", why = "The raw export puts this contract under '" + school + "'; the main OTC export has it under '" + m.name + "'. If '" + school + "' is right, type Yes in Move?";
     if (moveYes[c]) {
-      const target = moveYes[c] === "yes" ? suggested : moveYes[c];
+      const target = moveYes[c] === "yes" ? suggested : FY27_id15_(moveYes[c]);
       if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
       else why = "Move? is Yes but no account named '" + school + "' was found: type its Full ID in Your Full ID.";
     }
     res.stats.conflicts++;
-    res.review.push({ type: "Contract owner differs", school: school, contractId: c, bookingId: "", account: m.name, fullId: m.full, suggested: suggested, how: "", orders: m.orders, added: 0, held: 0, students: 0, amount: Math.round(m.amount), first: m.first, last: m.last, status: status, why: why, typedId: moveYes[c] && moveYes[c] !== "yes" ? moveYes[c] : "", move: moveYes[c] ? "Yes" : "" });
+    res.review.push({ type: "Contract owner differs", school: school, contractId: c, bookingId: "", account: m.name, fullId: L18(m.full), suggested: L18(suggested), how: "", orders: m.orders, added: 0, held: 0, students: 0, amount: Math.round(m.amount), first: m.first, last: m.last, status: status, why: why, typedId: moveYes[c] && moveYes[c] !== "yes" ? L18(moveYes[c]) : "", move: moveYes[c] ? "Yes" : "" });
   });
   if (Object.keys(moveTo).length) {
     res.main = (otcRows || []).map(function (r) {
@@ -1497,7 +1503,7 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
   order.forEach(function (gk) {
     const g = groups[gk], nm = FY27_nameKey_(g.school);
     let full = "", how = "", why = "";
-    if (g.typedId) { full = g.typedId; how = "Typed on the OTC 2 Check tab"; }
+    if (g.typedId) { full = FY27_id15_(g.typedId); how = "Typed on the OTC 2 Check tab"; }
     else if (moveTo[g.contractId]) { full = moveTo[g.contractId]; how = "Contract moved on the OTC 2 Check tab"; }
     else if (only(byContract, g.contractId)) { full = only(byContract, g.contractId); how = "Contract ID is in the main OTC tab"; }
     else if (only(byBooking, g.bookingId)) { full = only(byBooking, g.bookingId); how = "Booking ID is in the main OTC tab"; }
@@ -1537,8 +1543,8 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
     if (!full) { res.stats.held += g.orders; res.stats.heldValue += g.amount; }
     else if (heldUnknown) { res.stats.held += heldUnknown; why = heldUnknown + " order(s) have a product code the main OTC tab has never seen (not added)"; }
     res.stats.added += added;
-    res.review.push({ type: "Missing orders", school: g.school, contractId: g.contractId, bookingId: g.bookingId, account: accountName, fullId: full, suggested: "", how: how, orders: g.orders, added: added, held: held, students: g.students, amount: Math.round(g.amount), first: g.first, last: g.last,
-      status: !full ? "Needs Full ID" : heldUnknown ? "Partly added" : "Added", why: why, typedId: g.typedId, move: "" });
+    res.review.push({ type: "Missing orders", school: g.school, contractId: g.contractId, bookingId: g.bookingId, account: accountName, fullId: L18(full), suggested: "", how: how, orders: g.orders, added: added, held: held, students: g.students, amount: Math.round(g.amount), first: g.first, last: g.last,
+      status: !full ? "Needs Full ID" : heldUnknown ? "Partly added" : "Added", why: why, typedId: L18(g.typedId), move: "" });
   });
   const rank = function (x) { return x.type === "Contract owner differs" ? 0 : x.status === "Needs Full ID" ? 1 : 2; };
   res.review.sort(function (a, b) { return rank(a) - rank(b) || b.amount - a.amount; });
