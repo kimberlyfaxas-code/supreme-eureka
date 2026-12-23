@@ -1001,7 +1001,7 @@ function FY27_otc2Share_(a, b) {
 function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
   const oc = cfg.OTC2 || {};
   const from = oc.FROM_MONTH || "";
-  const res = { main: otcRows || [], rows: [], review: [], stats: { raw: (rawRows || []).length, considered: 0, alreadyThere: 0, added: 0, addedValue: 0, held: 0, heldValue: 0, flaggedDne: 0, conflicts: 0, moved: 0, movedRows: 0, black: 0, blackValue: 0, gray: 0, grayValue: 0 } };
+  const res = { main: otcRows || [], rows: [], review: [], stats: { raw: (rawRows || []).length, considered: 0, alreadyThere: 0, added: 0, addedValue: 0, held: 0, heldValue: 0, flaggedDne: 0, conflicts: 0, moved: 0, movedRows: 0, black: 0, blackValue: 0, gray: 0, grayValue: 0, noRating: 0, noRatingValue: 0 } };
   if (!rawRows || !rawRows.length) return res;
   const unique = function (map, key, val) { if (!key || !val) return; (map[key] = map[key] || {})[val] = true; };
   const only = function (map, key) { const k = map[key] ? Object.keys(map[key]) : []; return k.length === 1 ? k[0] : ""; };
@@ -1072,11 +1072,14 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
     const school = schools[0], suggested = resolveName(school);
     let status = "Check", why = "The raw export puts this contract under '" + school + "'; the main OTC export has it under '" + m.name + "'. If '" + school + "' is right, type Yes in Move?";
     const sugBlack = !!(suggested && black[FY27_id15_(suggested)]);
+    const unrated = function (id) { return !!id && !rated[FY27_id15_(id)]; };               // no colour rating at all: probably old or bad data
     if (!suggested && !moveYes[c]) why = "'" + school + "' is not in Salesforce under that name. Leave the contract with '" + m.name + "' unless you know the right account (then paste its Full ID and type Yes).";
+    if (unrated(suggested)) { status = "Keep (no rating)"; why = "'" + school + "' has no colour rating in Salesforce or Tableau, which usually means old or bad data. The contract stays with '" + m.name + "'."; }
     if (sugBlack) { status = "Keep (Black)"; why = "'" + school + "' is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "' (the account the main export uses)."; }
     if (moveYes[c]) {
       const target = moveYes[c] === "yes" ? suggested : FY27_id15_(moveYes[c]);
-      if (target && black[FY27_id15_(target)]) { status = "Keep (Black)"; why = "Not moved: that account is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "'."; }
+      if (target && moveYes[c] === "yes" && unrated(target)) { status = "Keep (no rating)"; why = "Not moved: that account has no colour rating (probably old or bad data). The contract stays with '" + m.name + "'."; }
+      else if (target && black[FY27_id15_(target)]) { status = "Keep (Black)"; why = "Not moved: that account is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "'."; }
       else if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
       else why = "Move? is Yes but no account named '" + school + "' was found: type its Full ID in Your Full ID.";
     }
@@ -1122,11 +1125,12 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
     else if (only(byName, nm)) { full = only(byName, nm); how = "Account name matches the main OTC tab"; }
     else if (only(sfName, nm)) { full = only(sfName, nm); how = "Account name matches Salesforce"; }
     else if (many(byName, nm) > 1 || many(sfName, nm) > 1) why = "Name matches " + Math.max(many(byName, nm), many(sfName, nm)) + " different accounts: type the right Full ID";
-    else why = "No account with this name: type the Full ID";
+    else why = "No account with this name, which usually means old or bad data. Only type a Full ID if you know the account";
     const accountName = (full && nameOf[full]) || g.school;
     let added = 0, heldUnknown = 0, grayLeft = 0;
     const isBlack = !!(full && black[full]);
-    if (full && !isBlack) {
+    const isUnrated = !!(full && !isBlack && !g.typedId && !rated[full]);          // an ID the user typed is their call
+    if (full && !isBlack && !isUnrated) {
       g.rows.forEach(function (r) {
         const type = FY27_str_(r["product_type"]);
         const a = prodByCodeType[FY27_str_(r["product_code"]) + "|" + type] || prodByCode[FY27_str_(r["product_code"])];
@@ -1157,14 +1161,15 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
         added++; res.stats.addedValue += FY27_num_(r["total"]);
       });
     }
-    const held = isBlack ? 0 : full ? heldUnknown : g.orders;
+    const held = isBlack || isUnrated ? 0 : full ? heldUnknown : g.orders;
+    if (isUnrated) { res.stats.noRating += g.orders; res.stats.noRatingValue += g.amount; why = "No colour rating in Salesforce or Tableau for this account: usually old or bad data, so its orders are not added."; }
     if (isBlack) { res.stats.black += g.orders; res.stats.blackValue += g.amount; why = "Rated Black in Tableau: its future orders were taken out of OTC on purpose, so they are not added back."; }
     else if (!full) { res.stats.held += g.orders; res.stats.heldValue += g.amount; }
     else if (heldUnknown) { res.stats.held += heldUnknown; why = heldUnknown + " order(s) have a product code the main OTC tab has never seen (not added)"; }
     if (grayLeft) why = (why ? why + " " : "") + grayLeft + " new-cohort order(s) not added: Gray (teach-out) accounts keep only booked orders and rebookings.";
     res.stats.added += added;
     res.review.push({ type: "Missing orders", school: g.school, contractId: g.contractId, bookingId: g.bookingId, account: accountName, fullId: L18(full), suggested: "", how: how, orders: g.orders, added: added, held: held, students: g.students, amount: Math.round(g.amount), first: g.first, last: g.last,
-      status: isBlack ? "Not added (Black)" : !full ? "Needs Full ID" : heldUnknown || (grayLeft && added) ? "Partly added" : grayLeft ? "Not added (Gray)" : "Added", why: why, typedId: L18(g.typedId), move: "" });
+      status: isBlack ? "Not added (Black)" : isUnrated ? "Not added (no rating)" : !full ? "Needs Full ID" : heldUnknown || (grayLeft && added) ? "Partly added" : grayLeft ? "Not added (Gray)" : "Added", why: why, typedId: L18(g.typedId), move: "" });
   });
   const rank = function (x) { return x.type === "Contract owner differs" ? 0 : x.status === "Needs Full ID" ? 1 : 2; };
   res.review.sort(function (a, b) { return rank(a) - rank(b) || b.amount - a.amount; });

@@ -2406,7 +2406,8 @@ function test82() {
     product_type: "Prep Select", product_code: "OLNCLSYR", est_count: 10, billable: "", free_repeats: "", final_count: "", price: 199, total: 1990, status_desc: "Roster" }, o);
   const main = (o) => otc(Object.assign({ "Full ID": FH, "Account Name": "Fort Hays State University", "Contract ID": "5774", "Contract Start Date": "2024-05-01", "Contract End Date": "2026-05-01", booking_id: "PO-2402-0044512",
     "Product Group": "NURSING COURSE", "Product Name": "Prep Select", product_type: "Prep Select", product_code: "OLNCLSYR", order_estimated_start_date: "2026-02-01", "Estimated or Actual Order Total": "1990" }, o));
-  const sfRow = { "Account Name": "Fort Hays State University", "FULL ID": FH };
+  const wrong0 = () => main({ "Full ID": ME, "Account Name": "University of Maine - Orono", "Contract ID": "6512", "Contract End Date": "2028-05-01", booking_id: "PO-2604-0052152", order_estimated_start_date: "2027-02-01" });
+  const sfRow = { "Account Name": "Fort Hays State University", "FULL ID": FH, "Rating": "Green" };
   const go = (rawRows, mainRows, typed) => E.FY27_otc2Rows_(rawRows, mainRows, [sfRow], typed || [], CFG);
 
   // "Sep-14" pasted into Sheets becomes the DATE Sep 14 of this year: the year is the day of the month
@@ -2434,12 +2435,17 @@ function test82() {
 
   // an account that cannot be tied to one account is held back and listed, never guessed
   r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()]);
-  assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Needs Full ID"); assert.strictEqual(r.stats.held, 1); assert.ok(/type the Full ID/.test(r.review[0].why));
-  r = E.FY27_otc2Rows_([raw({ contract_id: "7000", booking_id: "", school_name: "Twin College" })], [main()], [{ "Account Name": "Twin College", "FULL ID": A + "1" }, { "Account Name": "Twin College", "FULL ID": A + "2" }], [], CFG);
+  assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Needs Full ID"); assert.strictEqual(r.stats.held, 1); assert.ok(/old or bad data/.test(r.review[0].why));
+  r = E.FY27_otc2Rows_([raw({ contract_id: "7000", booking_id: "", school_name: "Twin College" })], [main()], [{ "Account Name": "Twin College", "FULL ID": A + "1", "Rating": "Green" }, { "Account Name": "Twin College", "FULL ID": A + "2", "Rating": "Green" }], [], CFG);
   assert.strictEqual(r.rows.length, 0); assert.ok(/2 different accounts/.test(r.review[0].why), "ambiguous name");
   // the ID typed on the OTC 2 Check tab is used
   r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()], [{ Type: "Missing orders", School: "Brand New College", "Contract ID": "7000", "Your Full ID": A + "ZZZ" }]);
   assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0]["Full ID"], i15(A + "ZZZ")); assert.strictEqual(r.review[0].typedId, A + "ZZZ", "a typed ID is shown as typed"); assert.strictEqual(r.review[0].status, "Added");
+  // no colour rating at all = usually old or bad data: nothing is added (an ID the user types is their call); a contract is not moved to such an account
+  r = E.FY27_otc2Rows_([raw()], [main()], [{ "Account Name": "Fort Hays State University", "FULL ID": FH, "Rating": "" }], [], CFG);
+  assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Not added (no rating)"); assert.strictEqual(r.stats.noRating, 1);
+  r = E.FY27_otc2Rows_([raw()], [wrong0()], [{ "Account Name": "Fort Hays State University", "FULL ID": FH, "Rating": "" }], [{ Type: "Contract owner differs", School: "Fort Hays State University", "Contract ID": "6512", "Move?": "Yes" }], CFG);
+  assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs")[0].status, "Keep (no rating)"); assert.strictEqual(r.stats.moved, 0);
   // a Black account's future orders were taken out of OTC on purpose: not added back
   r = E.FY27_otc2Rows_([raw()], [main()], [sfRow], [], CFG, [{ "FULL ID": FH, "Rating": "Black" }]);
   assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Not added (Black)"); assert.strictEqual(r.stats.black, 1); assert.strictEqual(r.stats.held, 0);
@@ -2489,7 +2495,7 @@ function test82() {
   const baseInput = { tableau: [tb], salesforce: [{ "FULL ID": FH, "Account Name": "Fort Hays State University", "Client Success Manager": "Pat" }], overrides: [], adjustments: [], now: new Date(2026, 10, 23) };
   const before = E.FY27_buildForecast(Object.assign({}, baseInput, { otc: [main()] }), CFG);
   assert.ok(before.lines.some((l) => l.expectation === CFG.PENDING_CATEGORY), "without OTC 2 the expired contract makes the line pending");
-  const o2 = E.FY27_otc2Rows_([raw()], [main()], baseInput.salesforce, [], CFG);
+  const o2 = E.FY27_otc2Rows_([raw()], [main()], baseInput.salesforce, [], CFG, [tb]);
   const after = E.FY27_buildForecast(Object.assign({}, baseInput, { otc: o2.main.concat(o2.rows) }), CFG);
   assert.ok(!after.lines.some((l) => l.expectation === CFG.PENDING_CATEGORY), JSON.stringify(after.lines.map((l) => [l.forecastMonth, l.forecastAmount, l.expectation, l.contractEnd, l.forecastSource])));
   assert.ok(after.lines.some((l) => /OTC 2/.test(l.forecastSource)), "the line shows where it came from: " + JSON.stringify(after.lines.map((l) => l.forecastSource)));
