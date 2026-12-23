@@ -2038,6 +2038,27 @@ function test82() {
   assert.strictEqual(r2.reasons.find((x) => x.reason === "Amount changed").lines, 2, "the baseline line is an amount change when the baseline was not saved");
   assert.strictEqual(E.FY27_whatChanged_([], lines, 5).reasons.find((x) => x.reason === "New line").lines, lines.length);
 })();
+// 103b. A line split in two (same account, group and month): the baseline moves to the new line. It is not a rating effect and not a change in bookings
+(function () {
+  const P = (key, o) => Object.assign({ "Line Key": key, "Account Name": "Falcon", "CSM": "A", "Product Group": "NURSING COURSE", "Rating": "Yellow", "Forecast Category": "At Risk", "Forecast Month": "2027-02",
+    "Forecast $ (full)": 122328, "Weight": 0.85, "Weighted $": 103979, "Baseline $": 122328 }, o || {});
+  const L = (key, o) => Object.assign({ key, accountName: "Falcon", csm: "A", productGroup: "NURSING COURSE", rating: "Green", expectation: "Expected", forecastMonth: "2027-02",
+    forecastAmount: 122111, weight: 1, weightedAmount: 122111, baselineAmount: 0 }, o || {});
+  // the old line keeps its key but its baseline went to a new line; the account's rating also changed
+  const r = E.FY27_whatChanged_([P("k1"), P("other", { "Account Name": "Other", "Baseline $": 500, "Forecast $ (full)": 500, "Weighted $": 500, Weight: 1, Rating: "Green", "Forecast Category": "Expected" })],
+    [L("k1"), L("k2", { forecastAmount: 217, weightedAmount: 54, baselineAmount: 122328, expectation: "Pending Contract", weight: 0.25 }),
+      L("other", { accountName: "Other", rating: "Green", expectation: "Expected", forecastAmount: 500, weightedAmount: 500, weight: 1, baselineAmount: 500 })], 20);
+  const by = {}; r.reasons.forEach((x) => { by[x.reason] = x; });
+  assert.strictEqual(by["Rating changed"].baseDelta, 0, "a rating change never shows a baseline change");
+  assert.strictEqual(by["New line"].baseDelta, 0, "the new line's baseline is the same baseline");
+  assert.strictEqual(by["Baseline moved between lines"].lines, 2); assert.ok(Math.abs(by["Baseline moved between lines"].baseDelta) < 0.01);
+  assert.strictEqual(r.baseDelta, 0, "the total baseline did not change");
+  assert.strictEqual(r.reasons.reduce((t, x) => t + x.baseDelta, 0), r.baseDelta, "baseline reasons add up to the total");
+  assert.strictEqual(r.reasons.reduce((t, x) => t + x.delta, 0), r.totalDelta);
+  // a real baseline addition on a new line (a new December booking) is still a baseline change
+  const r2 = E.FY27_whatChanged_([P("k1")], [L("k1", { baselineAmount: 122328, forecastAmount: 122328, weightedAmount: 103979, rating: "Yellow", expectation: "At Risk", weight: 0.85 }), L("k3", { accountName: "New Co", baselineAmount: 900, forecastAmount: 900, weightedAmount: 900 })], 20);
+  assert.strictEqual(r2.reasons.find((x) => x.reason === "New line").baseDelta, 900); assert.ok(!r2.reasons.some((x) => x.reason === "Baseline moved between lines"));
+})();
 // 104. Fewer cohorts than last year: the baseline is scaled to the share of cohorts the contract still has (any rating), flat fees are not, more cohorts are the extra-cohort rule
 {
   const F = "0014u000025SCALE104";

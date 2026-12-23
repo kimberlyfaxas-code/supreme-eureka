@@ -863,7 +863,8 @@ function FY27_writeWhatChanged_(ss) {
       "New line": "A line that was not there at the compare point (new OTC cohort, new account, merge)", "Dropped line": "A line that was there and is gone (merge, removed data)",
       "Rating changed": "The account's health rating changed, so its weight changed", "Category changed": "Expected / At Risk / Pending / Not Expected changed (a CSM change or new data). See 'Edited by' on the movers",
       "Baseline changed": wc.hasBaseline ? "The baseline $ changed, usually a refreshed actual" : "(the compare snapshot has no baseline column)",
-      "Amount changed": "The forecast $ changed with the same rating and category", "Weight changed": "Only the weight changed (a rule or rating-based weight)", "Month moved": "Only the forecast month changed; the $ did not"
+      "Amount changed": "The forecast $ changed with the same rating and category", "Weight changed": "Only the weight changed (a rule or rating-based weight)", "Month moved": "Only the forecast month changed; the $ did not",
+      "Baseline moved between lines": "Baseline that moved from one line to another of the same account, product group and month (a line was split or re-keyed). Nets to $0: no booking changed, and a rating never changes baseline"
     };
     wc.reasons.forEach(function (x) { const r = add([x.reason, x.lines, x.delta, x.reason === "Baseline changed" && !wc.hasBaseline ? "" : x.baseDelta, mean[x.reason]]); style.count.push([r, 2]); style.money.push([r, 3], [r, 4]); });
     const tot = add(["Total change on the lines", wc.changed + " changed, " + wc.unchanged + " unchanged", wc.totalDelta, wc.hasBaseline ? wc.baseDelta : ""]);

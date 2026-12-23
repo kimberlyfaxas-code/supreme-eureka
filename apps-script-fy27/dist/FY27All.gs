@@ -3471,6 +3471,7 @@ function FY27_baselineReviewRows_(baselineRows, lineReview) {
  */
 function FY27_whatChanged_(prevRows, lines, topN) {
   const REASONS = ["New line", "Dropped line", "Rating changed", "Category changed", "Baseline changed", "Amount changed", "Weight changed", "Month moved"];
+  const MOVED = "Baseline moved between lines";
   const money = function (v) { return FY27_num_(v); };
   const near = function (a, b) { return Math.abs(a - b) < 0.5; };
   const prevBy = {};
@@ -3499,10 +3500,27 @@ function FY27_whatChanged_(prevRows, lines, topN) {
       rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
     rows.push({ line: { key: k, accountName: p["Account Name"], parentAccount: p["Parent Account"], csm: p["CSM"], productGroup: p["Product Group"] }, reason: "Dropped line", prev: prev, now: null, delta: -prev.weighted, baseDelta: prev.baseline === null ? 0 : -prev.baseline });
   });
+  // Baseline is last year's bookings: a rating never changes it. When a line is split, re-keyed or replaced, its baseline moves to another line of the same account, product group and month,
+  // and the old line would show a baseline drop under whatever reason labels it (often "Rating changed"). The part that cancels out inside such a group is reported on its own row instead.
+  const byAcct = {};
+  rows.forEach(function (x) {
+    x.baseMoved = 0;
+    if (!x.baseDelta) return;
+    const k = [FY27_str_(x.line.accountName), FY27_str_(x.line.productGroup), x.now ? x.now.month : x.prev.month].join("|");
+    (byAcct[k] = byAcct[k] || []).push(x);
+  });
+  Object.keys(byAcct).forEach(function (k) {
+    const g = byAcct[k]; if (g.length < 2) return;
+    const pos = g.reduce(function (t, x) { return t + Math.max(x.baseDelta, 0); }, 0), neg = g.reduce(function (t, x) { return t + Math.max(-x.baseDelta, 0); }, 0);
+    const cancel = Math.min(pos, neg); if (cancel < 0.5) return;
+    g.forEach(function (x) { x.baseMoved = x.baseDelta > 0 ? x.baseDelta * cancel / pos : x.baseDelta * cancel / neg; });
+  });
   const reasons = REASONS.map(function (r) {
     const sub = rows.filter(function (x) { return x.reason === r; });
-    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta; }, 0) };
+    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta - x.baseMoved; }, 0) };
   });
+  const movedRows = rows.filter(function (x) { return Math.abs(x.baseMoved) >= 0.5; });
+  if (movedRows.length) reasons.push({ reason: MOVED, lines: movedRows.length, delta: 0, baseDelta: movedRows.reduce(function (t, x) { return t + x.baseMoved; }, 0) });
   const groups = {};
   rows.forEach(function (x) {
     const g = FY27_str_(x.line.productGroup) || "(none)";
@@ -4939,7 +4957,8 @@ function FY27_writeWhatChanged_(ss) {
       "New line": "A line that was not there at the compare point (new OTC cohort, new account, merge)", "Dropped line": "A line that was there and is gone (merge, removed data)",
       "Rating changed": "The account's health rating changed, so its weight changed", "Category changed": "Expected / At Risk / Pending / Not Expected changed (a CSM change or new data). See 'Edited by' on the movers",
       "Baseline changed": wc.hasBaseline ? "The baseline $ changed, usually a refreshed actual" : "(the compare snapshot has no baseline column)",
-      "Amount changed": "The forecast $ changed with the same rating and category", "Weight changed": "Only the weight changed (a rule or rating-based weight)", "Month moved": "Only the forecast month changed; the $ did not"
+      "Amount changed": "The forecast $ changed with the same rating and category", "Weight changed": "Only the weight changed (a rule or rating-based weight)", "Month moved": "Only the forecast month changed; the $ did not",
+      "Baseline moved between lines": "Baseline that moved from one line to another of the same account, product group and month (a line was split or re-keyed). Nets to $0: no booking changed, and a rating never changes baseline"
     };
     wc.reasons.forEach(function (x) { const r = add([x.reason, x.lines, x.delta, x.reason === "Baseline changed" && !wc.hasBaseline ? "" : x.baseDelta, mean[x.reason]]); style.count.push([r, 2]); style.money.push([r, 3], [r, 4]); });
     const tot = add(["Total change on the lines", wc.changed + " changed, " + wc.unchanged + " unchanged", wc.totalDelta, wc.hasBaseline ? wc.baseDelta : ""]);

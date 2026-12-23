@@ -3072,6 +3072,7 @@ function FY27_baselineReviewRows_(baselineRows, lineReview) {
  */
 function FY27_whatChanged_(prevRows, lines, topN) {
   const REASONS = ["New line", "Dropped line", "Rating changed", "Category changed", "Baseline changed", "Amount changed", "Weight changed", "Month moved"];
+  const MOVED = "Baseline moved between lines";
   const money = function (v) { return FY27_num_(v); };
   const near = function (a, b) { return Math.abs(a - b) < 0.5; };
   const prevBy = {};
@@ -3100,10 +3101,27 @@ function FY27_whatChanged_(prevRows, lines, topN) {
       rating: FY27_str_(p["Rating"]), category: FY27_str_(p["Forecast Category"]), month: FY27_str_(p["Forecast Month"]) };
     rows.push({ line: { key: k, accountName: p["Account Name"], parentAccount: p["Parent Account"], csm: p["CSM"], productGroup: p["Product Group"] }, reason: "Dropped line", prev: prev, now: null, delta: -prev.weighted, baseDelta: prev.baseline === null ? 0 : -prev.baseline });
   });
+  // Baseline is last year's bookings: a rating never changes it. When a line is split, re-keyed or replaced, its baseline moves to another line of the same account, product group and month,
+  // and the old line would show a baseline drop under whatever reason labels it (often "Rating changed"). The part that cancels out inside such a group is reported on its own row instead.
+  const byAcct = {};
+  rows.forEach(function (x) {
+    x.baseMoved = 0;
+    if (!x.baseDelta) return;
+    const k = [FY27_str_(x.line.accountName), FY27_str_(x.line.productGroup), x.now ? x.now.month : x.prev.month].join("|");
+    (byAcct[k] = byAcct[k] || []).push(x);
+  });
+  Object.keys(byAcct).forEach(function (k) {
+    const g = byAcct[k]; if (g.length < 2) return;
+    const pos = g.reduce(function (t, x) { return t + Math.max(x.baseDelta, 0); }, 0), neg = g.reduce(function (t, x) { return t + Math.max(-x.baseDelta, 0); }, 0);
+    const cancel = Math.min(pos, neg); if (cancel < 0.5) return;
+    g.forEach(function (x) { x.baseMoved = x.baseDelta > 0 ? x.baseDelta * cancel / pos : x.baseDelta * cancel / neg; });
+  });
   const reasons = REASONS.map(function (r) {
     const sub = rows.filter(function (x) { return x.reason === r; });
-    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta; }, 0) };
+    return { reason: r, lines: sub.length, delta: sub.reduce(function (t, x) { return t + x.delta; }, 0), baseDelta: sub.reduce(function (t, x) { return t + x.baseDelta - x.baseMoved; }, 0) };
   });
+  const movedRows = rows.filter(function (x) { return Math.abs(x.baseMoved) >= 0.5; });
+  if (movedRows.length) reasons.push({ reason: MOVED, lines: movedRows.length, delta: 0, baseDelta: movedRows.reduce(function (t, x) { return t + x.baseMoved; }, 0) });
   const groups = {};
   rows.forEach(function (x) {
     const g = FY27_str_(x.line.productGroup) || "(none)";
