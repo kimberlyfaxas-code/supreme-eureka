@@ -2443,7 +2443,18 @@ function test82() {
   // a Black account's future orders were taken out of OTC on purpose: not added back
   r = E.FY27_otc2Rows_([raw()], [main()], [sfRow], [], CFG, [{ "FULL ID": FH, "Rating": "Black" }]);
   assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Not added (Black)"); assert.strictEqual(r.stats.black, 1); assert.strictEqual(r.stats.held, 0);
-  assert.strictEqual(E.FY27_otc2Rows_([raw()], [main()], [sfRow], [], CFG, [{ "FULL ID": FH, "Rating": "Gray" }]).rows.length, 1, "only Black is skipped");
+    // Gray (teach-out): only booked orders and rebookings, whatever OTC lists. A new cohort (no cohort code, still on roster) is not added.
+  // (Prep Select is chased every term, so a cohort code does not make it a rebooking; the tests use Curriculum Plus.)
+  const cp = (o) => main(Object.assign({ "Product Name": "NCLEX RN - Curriculum Plus", product_type: "Curriculum Plus", product_code: "CPL1" }, o));
+  const rawCp = (o) => raw(Object.assign({ product_type: "Curriculum Plus", product_code: "CPL1" }, o));
+  const grayTab = [{ "FULL ID": FH, "Rating": "Gray" }], g = (rows, tabl) => E.FY27_otc2Rows_(rows, [cp({ order_estimated_start_date: "2026-02-01" })], [sfRow], [], CFG, tabl);
+  r = g([rawCp({ cohort_code: "" })], grayTab);
+  assert.strictEqual(r.rows.length, 0, "new cohort for a Gray account"); assert.strictEqual(r.review[0].status, "Not added (Gray)"); assert.strictEqual(r.stats.gray, 1);
+  assert.strictEqual(g([rawCp()], grayTab).rows.length, 1, "a rebooking (has a cohort code) is added");
+  assert.strictEqual(g([rawCp({ cohort_code: "", status_desc: "Invoicing", act_start_date: "Feb-27" })], grayTab).rows.length, 1, "a booked order is added");
+  r = g([rawCp({ cohort_code: "" }), rawCp()], grayTab); assert.strictEqual(r.review[0].status, "Partly added"); assert.strictEqual(r.rows.length, 1);
+  assert.strictEqual(g([rawCp({ cohort_code: "" })], [{ "FULL ID": FH, "Rating": "Green" }]).rows.length, 1, "a Green account keeps new cohorts");
+  assert.strictEqual(g([raw()], grayTab).rows.length, 0, "Prep Select is chased every term, so it is never a rebooking");
   // an unknown product code is held back
   r = go([raw({ product_code: "ZZZ" })], [main()]); assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Partly added"); assert.strictEqual(r.stats.held, 1);
 
