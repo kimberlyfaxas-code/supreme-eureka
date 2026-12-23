@@ -1470,9 +1470,13 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
     if (same) return;
     const school = schools[0], suggested = resolveName(school);
     let status = "Check", why = "The raw export puts this contract under '" + school + "'; the main OTC export has it under '" + m.name + "'. If '" + school + "' is right, type Yes in Move?";
+    const sugBlack = !!(suggested && black[FY27_id15_(suggested)]);
+    if (!suggested && !moveYes[c]) why = "'" + school + "' is not in Salesforce under that name. Leave the contract with '" + m.name + "' unless you know the right account (then paste its Full ID and type Yes).";
+    if (sugBlack) { status = "Keep (Black)"; why = "'" + school + "' is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "' (the account the main export uses)."; }
     if (moveYes[c]) {
       const target = moveYes[c] === "yes" ? suggested : FY27_id15_(moveYes[c]);
-      if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
+      if (target && black[FY27_id15_(target)]) { status = "Keep (Black)"; why = "Not moved: that account is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "'."; }
+      else if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
       else why = "Move? is Yes but no account named '" + school + "' was found: type its Full ID in Your Full ID.";
     }
     res.stats.conflicts++;
@@ -5794,7 +5798,7 @@ function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
   sh.setFrozenRows(1); sh.setFrozenColumns(3);
   sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
   FY27_markInputColumns_(sh, [col("Your Full ID"), col("Move?")], rows.length);
-  const colour = { "Not added (Black)": "#D9D9D9", "Not added (Gray)": "#D9D9D9", "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
+  const colour = { "Not added (Black)": "#D9D9D9", "Not added (Gray)": "#D9D9D9", "Keep (Black)": "#D9D9D9", "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
   rows.forEach(function (r, i) { sh.getRange(2 + i, 2).setBackground(colour[r.status] || "#FFFFFF"); });
   const widths = { "Type": 140, "Status": 100, "School": 240, "Contract ID": 70, "Account used": 240, "Full ID used": 140, "Suggested Full ID": 140, "How matched": 220, "Orders": 55, "Added": 55, "Held back": 60, "Est. students": 70, "Order $": 85, "First start": 65, "Last start": 65, "What to do": 420, "Your Full ID": 150, "Move?": 60 };
   FY27_setWidths_(sh, H.map(function (h) { return widths[h] || 90; }));

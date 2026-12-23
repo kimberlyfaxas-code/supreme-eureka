@@ -2470,6 +2470,14 @@ function test82() {
   assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs")[0].status, "Moved"); assert.strictEqual(r.stats.movedRows, 1);
   r = go([raw()], [wrong], [{ Type: "Contract owner differs", School: "Fort Hays State University", "Contract ID": "6512", "Move?": "yes", "Your Full ID": A + "QQQ" }]);
   assert.strictEqual(r.main[0]["Full ID"], i15(A + "QQQ"), "an ID typed next to Yes wins over the suggestion");
+  // the raw export's account is rated Black (Medical University of the Americas under R3 Education): never moved, whatever the user types
+  const blackTab = [{ "FULL ID": FH, "Rating": "Black" }];
+  r = E.FY27_otc2Rows_([raw()], [wrong], [sfRow], [], CFG, blackTab);
+  assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs")[0].status, "Keep (Black)");
+  r = E.FY27_otc2Rows_([raw()], [wrong], [sfRow], yes, CFG, blackTab);
+  assert.strictEqual(i15(r.main[0]["Full ID"]), i15(ME), "Yes does not move a contract to a Black account"); assert.strictEqual(r.stats.moved, 0); assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs")[0].status, "Keep (Black)");
+  r = E.FY27_otc2Rows_([raw({ school_name: "Ambassador Education Solutions" })], [wrong], [], [], CFG);
+  assert.ok(/not in Salesforce under that name/.test(r.review.filter((v) => v.type === "Contract owner differs")[0].why), "an unknown site says to leave the contract alone");
   // the same account under a different spelling is not a conflict
   r = go([raw({ school_name: "Fort Hays State Univ" })], [main({ "Contract ID": "6512", booking_id: "PO-2604-0052152" })]);
   assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs").length, 0);

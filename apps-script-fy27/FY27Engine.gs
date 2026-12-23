@@ -1071,9 +1071,13 @@ function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg, tableauRows) {
     if (same) return;
     const school = schools[0], suggested = resolveName(school);
     let status = "Check", why = "The raw export puts this contract under '" + school + "'; the main OTC export has it under '" + m.name + "'. If '" + school + "' is right, type Yes in Move?";
+    const sugBlack = !!(suggested && black[FY27_id15_(suggested)]);
+    if (!suggested && !moveYes[c]) why = "'" + school + "' is not in Salesforce under that name. Leave the contract with '" + m.name + "' unless you know the right account (then paste its Full ID and type Yes).";
+    if (sugBlack) { status = "Keep (Black)"; why = "'" + school + "' is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "' (the account the main export uses)."; }
     if (moveYes[c]) {
       const target = moveYes[c] === "yes" ? suggested : FY27_id15_(moveYes[c]);
-      if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
+      if (target && black[FY27_id15_(target)]) { status = "Keep (Black)"; why = "Not moved: that account is rated Black, so no OTC data is moved or added for it. The contract stays with '" + m.name + "'."; }
+      else if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
       else why = "Move? is Yes but no account named '" + school + "' was found: type its Full ID in Your Full ID.";
     }
     res.stats.conflicts++;
