@@ -880,6 +880,7 @@ function FY27_normOtc_(r, cfg) {
   const fin = FY27_num_(FY27_pick_(r, ["order_enrollment_final"]));
   return {
     row: r.__row,
+    source: FY27_str_(r["source"]),
     orderId: FY27_str_(FY27_pick_(r, ["order_enrollment_id"])),
     fullId: FY27_id15_(FY27_pick_(r, ["Full ID", "account_business_org_id"])),
     accountName: FY27_str_(r["Account Name"]),
@@ -952,6 +953,197 @@ function FY27_normSf_(r) {
     fullId: FY27_id15_(r["FULL ID"]),
     attrs: r
   };
+}
+
+/* ---------------- OTC 2: a second (raw) OTC export that fills gaps in the main one ---------------- */
+
+/**
+ * Month of a raw-export "Mon-YY" cell. When "Sep-14" (September 2014) is pasted, Sheets turns it into the DATE September 14 of the current year,
+ * so the real YEAR is the day of the month. Text such as "Sep-14" or "2014-09" is read the normal way.
+ */
+function FY27_otc2Month_(v) {
+  if (Object.prototype.toString.call(v) === "[object Date]") {
+    if (isNaN(v.getTime())) return "";
+    return (2000 + v.getDate()) + "-" + FY27_pad2_(v.getMonth() + 1);
+  }
+  return FY27_monthKey_(v);
+}
+
+/** A raw-export cohort name. "Dec-27" arrives as the DATE Dec 27 (see FY27_otc2Month_); show it as "Dec 2027". Real text is kept. */
+function FY27_otc2CohortName_(v) {
+  if (Object.prototype.toString.call(v) === "[object Date]") return isNaN(v.getTime()) ? "" : FY27_MONTH_NAMES_[v.getMonth()] + " " + (2000 + v.getDate());
+  return FY27_str_(v);
+}
+
+/** Words that do not identify an account ("University of X - Nursing" vs "X College"): left out when two account names are compared. */
+var FY27_OTC2_STOP_ = "university college school of the and at in for program programs nursing rn pn community technical tech center centre health sciences science medicine medical state institute inc llc closed use bookings med ihp a an to student educational campus online".split(" ");
+function FY27_otc2Tokens_(s) {
+  const out = {};
+  FY27_str_(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").forEach(function (t) { if (t.length > 1 && FY27_OTC2_STOP_.indexOf(t) < 0) out[t] = true; });
+  return out;
+}
+/** Two accounts look alike when they share a word (or the start of one: "children" / "childrens"). */
+function FY27_otc2Share_(a, b) {
+  return Object.keys(a).some(function (k) { return b[k] || (k.length >= 5 && Object.keys(b).some(function (j) { return j.length >= 5 && (j.indexOf(k) === 0 || k.indexOf(j) === 0); })); });
+}
+
+/**
+ * Orders that a raw OTC export has and the main OTC tab does not, rewritten in the main tab's layout and tagged source "OTC 2".
+ * Nothing in the main OTC tab is removed; a raw order already there (same booking + product code + start month) is skipped.
+ * The raw export has no account ID: it is found from the contract ID, then the booking ID, then the account name (main OTC tab, then Salesforce),
+ * or from an ID typed on the OTC 2 Check tab (matchRows). An order that cannot be tied to one account is held back and listed, never guessed.
+ *
+ * It also finds contracts that the two exports give to DIFFERENT accounts (the main export had Fort Hays' new contract under the University of Maine).
+ * Those are only listed. If the user types Yes in "Move?" on the OTC 2 Check tab, every main-tab row of that contract is moved to the other account
+ * (the one in "Your Full ID", else the suggested one).
+ * Returns { main, rows, review, stats }: main = the main OTC rows (a few re-assigned), rows = the OTC 2 rows to add, review = one entry per school + contract.
+ */
+function FY27_otc2Rows_(rawRows, otcRows, sfRows, matchRows, cfg) {
+  const oc = cfg.OTC2 || {};
+  const from = oc.FROM_MONTH || "";
+  const res = { main: otcRows || [], rows: [], review: [], stats: { raw: (rawRows || []).length, considered: 0, alreadyThere: 0, added: 0, addedValue: 0, held: 0, heldValue: 0, flaggedDne: 0, conflicts: 0, moved: 0, movedRows: 0 } };
+  if (!rawRows || !rawRows.length) return res;
+  const unique = function (map, key, val) { if (!key || !val) return; (map[key] = map[key] || {})[val] = true; };
+  const only = function (map, key) { const k = map[key] ? Object.keys(map[key]) : []; return k.length === 1 ? k[0] : ""; };
+  const many = function (map, key) { return map[key] ? Object.keys(map[key]).length : 0; };
+  const cId = function (r) { return FY27_str_(FY27_pick_(r, ["Contract ID", "contract_id"])); };
+
+  // what the main OTC tab already has
+  const have = {}, byContract = {}, byBooking = {}, byName = {}, nameOf = {}, prodByCodeType = {}, prodByCode = {}, mainOfContract = {};
+  (otcRows || []).forEach(function (r) {
+    const full = FY27_id15_(FY27_pick_(r, ["Full ID", "account_business_org_id"]));
+    const contract = cId(r), booking = FY27_str_(r["booking_id"]), code = FY27_str_(r["product_code"]);
+    const k = (booking || "c" + contract) + "|" + code + "|" + FY27_monthKey_(FY27_pick_(r, ["order_estimated_start_date"]));
+    have[k] = (have[k] || 0) + 1;
+    unique(byContract, contract, full); unique(byBooking, booking, full);
+    unique(byName, FY27_nameKey_(r["Account Name"]), full);
+    if (full && !nameOf[full] && FY27_str_(r["Account Name"])) nameOf[full] = FY27_str_(r["Account Name"]);
+    if (contract && full) {
+      const m = mainOfContract[contract] || (mainOfContract[contract] = { names: {}, tokens: {}, full: full, name: FY27_str_(r["Account Name"]), orders: 0, amount: 0, first: "", last: "" });
+      m.names[FY27_nameKey_(r["Account Name"])] = true;
+      FY27_str_(r["Account Name"]) && Object.keys(FY27_otc2Tokens_(r["Account Name"])).forEach(function (t) { m.tokens[t] = true; });
+      const em = FY27_monthKey_(FY27_pick_(r, ["order_estimated_start_date"]));
+      if (em && (!from || em >= from)) { m.orders++; m.amount += FY27_num_(FY27_pick_(r, ["Estimated or Actual Order Total"])); if (!m.first || em < m.first) m.first = em; if (!m.last || em > m.last) m.last = em; }
+    }
+    const group = FY27_str_(r["Product Group"]);
+    if (code && group) {
+      const a = { group: group, name: FY27_str_(r["Product Name"]), type: FY27_str_(r["product_type"]), modality: FY27_str_(r["product_modality"]), hsk: FY27_str_(r["has_hsk"]), free: FY27_str_(r["free_product"]) };
+      if (!prodByCodeType[code + "|" + a.type]) prodByCodeType[code + "|" + a.type] = a;
+      if (!prodByCode[code]) prodByCode[code] = a;
+    }
+  });
+  const sfName = {};
+  (sfRows || []).forEach(function (r) {
+    const id = FY27_id15_(r["FULL ID"]);
+    unique(sfName, FY27_nameKey_(r["Account Name"]), id);
+    if (id && !nameOf[id]) nameOf[id] = FY27_str_(r["Account Name"]);
+  });
+  const resolveName = function (school) { return only(byName, FY27_nameKey_(school)) || only(sfName, FY27_nameKey_(school)); };
+
+  // what the user typed on the OTC 2 Check tab
+  const typed = {}, moveYes = {};
+  (matchRows || []).forEach(function (m) {
+    const id = FY27_id15_(m["Your Full ID"]), contract = FY27_str_(m["Contract ID"]);
+    if (FY27_str_(m["Type"]) === "Contract owner differs") { if (/^y/i.test(FY27_str_(m["Move?"]))) moveYes[contract] = id || "yes"; }
+    else if (id) typed[FY27_nameKey_(m["School"]) + "|" + contract] = id;
+  });
+
+  // contracts the two exports give to different accounts
+  const rawBy = {};
+  rawRows.forEach(function (r) { const c = FY27_str_(r["contract_id"]); if (c && mainOfContract[c]) (rawBy[c] = rawBy[c] || {})[FY27_str_(r["school_name"])] = true; });
+  const moveTo = {};
+  Object.keys(rawBy).forEach(function (c) {
+    const m = mainOfContract[c], schools = Object.keys(rawBy[c]);
+    const same = schools.some(function (sch) { return m.names[FY27_nameKey_(sch)] || FY27_otc2Share_(FY27_otc2Tokens_(sch), m.tokens); });
+    if (same) return;
+    const school = schools[0], suggested = resolveName(school);
+    let status = "Check", why = "The raw export puts this contract under '" + school + "'; the main OTC export has it under '" + m.name + "'. If '" + school + "' is right, type Yes in Move?";
+    if (moveYes[c]) {
+      const target = moveYes[c] === "yes" ? suggested : moveYes[c];
+      if (target) { moveTo[c] = target; status = "Moved"; why = "Every main-tab row of contract " + c + " now counts for " + (nameOf[target] || target) + "."; res.stats.moved++; }
+      else why = "Move? is Yes but no account named '" + school + "' was found: type its Full ID in Your Full ID.";
+    }
+    res.stats.conflicts++;
+    res.review.push({ type: "Contract owner differs", school: school, contractId: c, bookingId: "", account: m.name, fullId: m.full, suggested: suggested, how: "", orders: m.orders, added: 0, held: 0, students: 0, amount: Math.round(m.amount), first: m.first, last: m.last, status: status, why: why, typedId: moveYes[c] && moveYes[c] !== "yes" ? moveYes[c] : "", move: moveYes[c] ? "Yes" : "" });
+  });
+  if (Object.keys(moveTo).length) {
+    res.main = (otcRows || []).map(function (r) {
+      const t = moveTo[cId(r)];
+      if (!t || FY27_id15_(FY27_pick_(r, ["Full ID", "account_business_org_id"])) === t) return r;
+      const o = {}; Object.keys(r).forEach(function (k) { o[k] = r[k]; });
+      o["Full ID"] = t; if (nameOf[t]) o["Account Name"] = nameOf[t];
+      res.stats.movedRows++;
+      return o;
+    });
+  }
+
+  const groups = {}, order = [], used = {};
+  rawRows.forEach(function (r) {
+    const es = FY27_otc2Month_(r["est_start_date"]);
+    const as = FY27_otc2Month_(r["act_start_date"]);
+    if (from && (as || es) && (as || es) < from) return;
+    res.stats.considered++;
+    const contract = FY27_str_(r["contract_id"]), booking = FY27_str_(r["booking_id"]), code = FY27_str_(r["product_code"]);
+    const k = (booking || "c" + contract) + "|" + code + "|" + es;
+    if (have[k] > 0) { have[k]--; res.stats.alreadyThere++; return; }
+    const school = FY27_str_(r["school_name"]);
+    const gk = FY27_nameKey_(school) + "|" + contract;
+    const g = groups[gk] || (groups[gk] = (order.push(gk), { school: school, contractId: contract, bookingId: booking, orders: 0, students: 0, amount: 0, first: "", last: "", typedId: typed[gk] || "", rows: [] }));
+    g.orders++; g.students += FY27_num_(r["est_count"]); g.amount += FY27_num_(r["total"]);
+    if (es && (!g.first || es < g.first)) g.first = es;
+    if (es && (!g.last || es > g.last)) g.last = es;
+    g.rows.push(r);
+  });
+
+  order.forEach(function (gk) {
+    const g = groups[gk], nm = FY27_nameKey_(g.school);
+    let full = "", how = "", why = "";
+    if (g.typedId) { full = g.typedId; how = "Typed on the OTC 2 Check tab"; }
+    else if (moveTo[g.contractId]) { full = moveTo[g.contractId]; how = "Contract moved on the OTC 2 Check tab"; }
+    else if (only(byContract, g.contractId)) { full = only(byContract, g.contractId); how = "Contract ID is in the main OTC tab"; }
+    else if (only(byBooking, g.bookingId)) { full = only(byBooking, g.bookingId); how = "Booking ID is in the main OTC tab"; }
+    else if (only(byName, nm)) { full = only(byName, nm); how = "Account name matches the main OTC tab"; }
+    else if (only(sfName, nm)) { full = only(sfName, nm); how = "Account name matches Salesforce"; }
+    else if (many(byName, nm) > 1 || many(sfName, nm) > 1) why = "Name matches " + Math.max(many(byName, nm), many(sfName, nm)) + " different accounts: type the right Full ID";
+    else why = "No account with this name: type the Full ID";
+    const accountName = (full && nameOf[full]) || g.school;
+    let added = 0, heldUnknown = 0;
+    if (full) {
+      g.rows.forEach(function (r) {
+        const type = FY27_str_(r["product_type"]);
+        const a = prodByCodeType[FY27_str_(r["product_code"]) + "|" + type] || prodByCode[FY27_str_(r["product_code"])];
+        if (!a) { heldUnknown++; return; }
+        const es = FY27_otc2Month_(r["est_start_date"]), ee = FY27_otc2Month_(r["est_end_date"]), as = FY27_otc2Month_(r["act_start_date"]), ae = FY27_otc2Month_(r["act_end_date"]);
+        const ym = function (m) { return m ? m + "-01" : ""; };
+        const cs = FY27_monthKey_(r["contract_start_date"]), ce = FY27_monthKey_(r["contract_end_date"]);
+        let id = "OTC2|" + g.contractId + "|" + FY27_str_(r["cohort_id"]) + "|" + FY27_str_(r["order_id"]) + "|" + FY27_str_(r["product_code"]) + "|" + es;
+        used[id] = (used[id] || 0) + 1; if (used[id] > 1) id += "|" + used[id];
+        const dne = FY27_bool_(r["dne_flag"]);
+        if (dne) res.stats.flaggedDne++;
+        res.rows.push({
+          "Account Name": accountName, "Full ID": full, booking_id: FY27_str_(r["booking_id"]), "Contract ID": g.contractId,
+          "Contract Start Date": ym(cs), "Contract End Date": ym(ce),
+          cohort_name: FY27_otc2CohortName_(r["cohort_name"]), "Cohort Code (if present, then this is a rebooking)": FY27_str_(r["cohort_code"]),
+          cohort_dne_flag: dne ? "TRUE" : "FALSE", "Cohort Code Billing Period": FY27_str_(r["order_id"]),
+          order_estimated_start_date: ym(es), order_estimated_end_date: ym(ee), order_actual_start_date: ym(as), order_actual_end_date: ym(ae),
+          "Estimated # of Students": r["est_count"], order_enrollment_billable: r["billable"], order_enrollment_free: r["free_repeats"], order_enrollment_final: r["final_count"],
+          "Price Per Student": r["price"], "Estimated or Actual Order Total": r["total"], order_status: FY27_str_(r["status_desc"]), order_enrollment_id: id,
+          product_code: FY27_str_(r["product_code"]), product_type: a.type, product_modality: a.modality, has_hsk: a.hsk, free_product: a.free,
+          "Product Name": a.name, program: FY27_str_(r["program"]), "Product Group": a.group, source: cfg.SOURCES.OTC2, __row: id
+        });
+        added++; res.stats.addedValue += FY27_num_(r["total"]);
+      });
+    }
+    const held = full ? heldUnknown : g.orders;
+    if (!full) { res.stats.held += g.orders; res.stats.heldValue += g.amount; }
+    else if (heldUnknown) { res.stats.held += heldUnknown; why = heldUnknown + " order(s) have a product code the main OTC tab has never seen (not added)"; }
+    res.stats.added += added;
+    res.review.push({ type: "Missing orders", school: g.school, contractId: g.contractId, bookingId: g.bookingId, account: accountName, fullId: full, suggested: "", how: how, orders: g.orders, added: added, held: held, students: g.students, amount: Math.round(g.amount), first: g.first, last: g.last,
+      status: !full ? "Needs Full ID" : heldUnknown ? "Partly added" : "Added", why: why, typedId: g.typedId, move: "" });
+  });
+  const rank = function (x) { return x.type === "Contract owner differs" ? 0 : x.status === "Needs Full ID" ? 1 : 2; };
+  res.review.sort(function (a, b) { return rank(a) - rank(b) || b.amount - a.amount; });
+  return res;
 }
 
 /* ---------------- history / trend ---------------- */
@@ -1385,7 +1577,7 @@ function FY27_buildForecast(input, cfg) {
         L.productGroup = b.group;
         L.rawProductName = o.productName || b.productName;
         L.productName = FY27_canonProduct_(cfg, b.group, L.rawProductName, o.family);
-        L.forecastSource = cfg.SOURCES.TABLEAU;
+        L.forecastSource = o.source === cfg.SOURCES.OTC2 ? cfg.SOURCES.TABLEAU + " + " + cfg.SOURCES.OTC2 : cfg.SOURCES.TABLEAU;
         L.contractId = o.contractId;
         L.contractStart = o.contractStart;
         L.contractEnd = o.contractEnd;
@@ -1447,7 +1639,7 @@ function FY27_buildForecast(input, cfg) {
       extras.forEach(function (o) {
         const X = makeLine(attrs);
         X.productGroup = b.group; X.rawProductName = o.productName || b.productName; X.productName = FY27_canonProduct_(cfg, b.group, X.rawProductName, o.family);
-        X.forecastSource = cfg.SOURCES.OTC;
+        X.forecastSource = o.source === cfg.SOURCES.OTC2 ? cfg.SOURCES.OTC2 : cfg.SOURCES.OTC;
         X.contractId = o.contractId; X.contractStart = o.contractStart; X.contractEnd = o.contractEnd;
         X.forecastMonth = o.month;
         X.baselineAmount = 0;
@@ -1592,7 +1784,7 @@ function FY27_buildForecast(input, cfg) {
       parentAccountId: FY27_str_(sf["Parent Account ID"]),
       accountRecordType: FY27_str_(sf["Account Record Type"]),
       productGroup: o.group, productName: FY27_canonProduct_(cfg, o.group, o.productName, o.family), rawProductName: o.productName,
-      forecastSource: cfg.SOURCES.OTC,
+      forecastSource: o.source === cfg.SOURCES.OTC2 ? cfg.SOURCES.OTC2 : cfg.SOURCES.OTC,
       contractId: o.contractId, contractStart: o.contractStart, contractEnd: o.contractEnd,
       forecastMonth: o.month, estStudents: o.estStudents, price: o.price, bookingId: o.bookingId,
       cohortNames: o.cohortName, cohortCodes: o.cohortCode,
@@ -3278,6 +3470,7 @@ function FY27_readmeLines_(cfg) {
     [""],
     ["CHECKING THE BASELINE (before anything is published)"],
     ["The tab '" + cfg.SHEETS.OTC_REVIEW + "' lists every OTC cohort for the forecast year. In the yellow OTC Tag column pick an 'exclude' tag for bad OTC data (duplicate, test order, not a real cohort): the row is removed from the forecast, the matching and the booking history at the next refresh, but stays on the tab with its tag and comment. 'Checked - correct' is a note. Saved as you type; clear the cell to undo."],
+    ["The tab '" + cfg.SHEETS.OTC2_CHECK + "' appears when a raw OTC export tab (its name starts with '" + cfg.SHEETS.OTC2_PREFIX + "') is in the workbook. The main OTC tab is never edited or reduced. Orders the raw export has and the main one does not (same booking, product code and start month) are added to the forecast and tagged source 'OTC 2'; starts before " + (cfg.OTC2 && cfg.OTC2.FROM_MONTH) + " are ignored. The raw export has no account ID, so each school is matched by contract ID, booking ID, then account name; a school it cannot place is listed as 'Needs Full ID' (nothing is guessed): paste the account's Full ID in the yellow 'Your Full ID' column and refresh. 'Contract owner differs' lists contracts the two exports give to different accounts; nothing moves until you type Yes in 'Move?'. Note: when a raw export is pasted, Sheets turns a month like 'Sep-14' into the date Sep 14 of this year; the build reads the day as the year."],
     ["The tab '" + cfg.SHEETS.Q4_OVERLAP + "' catches double counts early in the year: an OTC cohort with no baseline in the first " + (cfg.Q4_OVERLAP.LAST_MONTH || 3) + " months of " + cfg.FORECAST_YEAR + " that matches an order in Q4 " + (cfg.FORECAST_YEAR - 1) + " (same account and product group) in the original " + (cfg.FORECAST_YEAR - 1) + " baseline or the Q4 forecast. An order placed in Q4 for a cohort that starts in Q1 is already in " + (cfg.FORECAST_YEAR - 1) + "; OTC shows it again here, so Q1 would count it twice. 'Q4 order still open' = the Q4 forecast line is still waiting on an order. 'Q4 order already booked' = it was booked in Q4. The first two also carry a CHECK flag on the CSM Forecast line. Nothing is removed for you: when it is the same order, tag the cohort 'Duplicate order - exclude' on the OTC Review tab. Needs the '" + cfg.SHEETS.BT_BEGINNING + "' and '" + cfg.SHEETS.BT_FINAL + "' tabs."],
     ["The tab '" + cfg.SHEETS.BASELINE_REVIEW + "' lists every baseline row (Tableau and Adjustments). In the yellow Baseline Tag column pick: a data error / duplicate (removed from the baseline and from retention), a one-time fee (stays in the baseline but is never forecast), or 'Checked - correct' (a note). Saved as you type, applied at the next refresh; clear the cell to undo. Removed rows stay on the list, greyed out."],
     [""],
@@ -3441,6 +3634,7 @@ function FY27_severity_(flag) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    FY27_otc2Rows_: FY27_otc2Rows_, FY27_otc2Month_: FY27_otc2Month_, FY27_otc2Share_: FY27_otc2Share_, FY27_otc2Tokens_: FY27_otc2Tokens_,
     FY27_buildForecast: FY27_buildForecast, FY27_gridToRows_: FY27_gridToRows_,
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,

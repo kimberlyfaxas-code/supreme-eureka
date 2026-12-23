@@ -155,6 +155,25 @@ function FY27_runOnce_() {
     const tableau = FY27_gridToRows_(tabSheet.getDataRange().getValues());
     const otc = FY27_gridToRows_(otcSheet.getDataRange().getValues(), { skipRawHeaderRow: "account_name" });
     const sf = FY27_gridToRows_(sfSheet.getDataRange().getValues());
+    // OTC 2: a second, raw OTC export. Orders the main OTC tab is missing are added (tagged "OTC 2"); nothing in the main tab is removed
+    let otc2 = null, otc2Sheet = null;
+    try {
+      const o2 = cfg.OTC2 || {};
+      if (o2.ENABLED) {
+        const hits = ss.getSheets().filter(function (s) { return s.getName().toLowerCase().indexOf(String(cfg.SHEETS.OTC2_PREFIX).toLowerCase()) === 0 && s.getName() !== cfg.SHEETS.OTC2_CHECK; });
+        otc2Sheet = hits.length ? hits[hits.length - 1] : null;       // several raw pulls: the one furthest right
+      }
+      if (otc2Sheet) {
+        const rawRows = FY27_gridToRows_(otc2Sheet.getDataRange().getValues()).rows;
+        const checkSh = ss.getSheetByName(cfg.SHEETS.OTC2_CHECK);
+        const typedRows = checkSh && checkSh.getLastRow() > 1 ? FY27_gridToRows_(checkSh.getDataRange().getValues()).rows : [];
+        otc2 = FY27_otc2Rows_(rawRows, otc.rows, sf.rows, typedRows, cfg);
+        otc.rows = otc2.main.concat(otc2.rows);
+        const st = otc2.stats;
+        ss.toast("OTC 2 ('" + otc2Sheet.getName() + "'): " + st.added + " orders added ($" + Math.round(st.addedValue).toLocaleString() + ")" + (st.held ? ", " + st.held + " held back (no account match)" : "") +
+          (st.conflicts ? ", " + st.conflicts + " contracts under different accounts" : "") + ". See the '" + cfg.SHEETS.OTC2_CHECK + "' tab.", "FY27 Forecast", 15);
+      }
+    } catch (o2Err) { otc2 = null; ss.toast("OTC 2 skipped: " + o2Err.message, "FY27 Forecast", 15); }
     const ov = FY27_gridToRows_(ovSheet.getDataRange().getValues());
     const manualSheet = FY27_ensureManualSheet_();
     const manual = FY27_gridToRows_(manualSheet.getDataRange().getValues());
@@ -243,6 +262,7 @@ function FY27_runOnce_() {
     T.mark("review tabs");
     FY27_writePendingContracts_(ss, result.lines);
     FY27_writePendingSummary_(ss, result.lines);
+    if (otc2Sheet) { try { FY27_writeOtc2Check_(ss, otc2, otc2Sheet.getName()); } catch (o2wErr) { ss.toast("OTC 2 Check tab skipped: " + o2wErr.message, "FY27 Forecast", 10); } }
     try { FY27_writeQ4Overlap_(ss, result.q4Overlap, !!(q4BegSheet || q4FinSheet || carrySheet)); } catch (q4Err) { ss.toast("Q4 Overlap Check skipped: " + q4Err.message, "FY27 Forecast", 10); }
     try { FY27_writeDashboard_(ss, result, rawHistory); } catch (dashErr) { ss.toast("Dashboard skipped: " + dashErr.message, "FY27 Forecast", 10); }
     T.mark("dashboard");
@@ -1674,6 +1694,49 @@ function FY27_writeQ4Overlap_(ss, overlap, haveRefs) {
     "Nothing here changes the forecast. When it is the same order, tag the cohort 'Duplicate order - exclude' on the OTC Review tab. The first two groups also carry a CHECK flag on the CSM Forecast line.");
   sh.getRange(1, col("Dollars")).setNote("Same dollars = this line is within " + Math.round((cfg.Q4_OVERLAP.SAME_PCT || 0.1) * 100) + "% of a Q4 amount (or the sum of the Q4 lines). Close dollars = within " + Math.round((cfg.Q4_OVERLAP.CLOSE_PCT || 0.35) * 100) +
     "%. Different dollars can still be the same order (the amount changes as the cohort size firms up), so look at the product and cohort too.");
+  return sh;
+}
+
+const FY27_OTC2_HEADER = ["Type", "Status", "School", "Contract ID", "Account used", "Full ID used", "Suggested Full ID", "How matched", "Orders", "Added", "Held back", "Est. students", "Order $", "First start", "Last start", "What to do", "Your Full ID", "Move?"];
+
+/**
+ * OTC 2 Check: what the raw OTC export added to the forecast, and what it could not place. One row per school + contract.
+ * Two yellow columns are typed by the user and kept on refresh: Your Full ID (for a school the build could not match) and Move? (type Yes when the
+ * raw export is right that a contract belongs to a different account). Everything else is rewritten.
+ */
+function FY27_writeOtc2Check_(ss, otc2, rawTabName) {
+  const cfg = FY27_CFG;
+  const sh = ss.getSheetByName(cfg.SHEETS.OTC2_CHECK) || ss.insertSheet(cfg.SHEETS.OTC2_CHECK);
+  const existingFilter = sh.getFilter();
+  if (existingFilter) existingFilter.remove();
+  FY27_clearSheet_(sh, true);
+  const H = FY27_OTC2_HEADER, col = function (h) { return H.indexOf(h) + 1; };
+  const rows = otc2 && otc2.review || [];
+  if (!rows.length) { sh.getRange(1, 1).setValue("'" + rawTabName + "' has nothing the main OTC tab is missing at this refresh."); return sh; }
+  const st = otc2.stats;
+  const out = [H];
+  rows.forEach(function (r) {
+    const todo = r.type === "Contract owner differs" ? r.why
+      : r.status === "Needs Full ID" ? r.why + " (these orders are NOT in the forecast yet)"
+      : r.status === "Partly added" ? r.why : "Added to the forecast as source 'OTC 2'.";
+    out.push([r.type, r.status, r.school, r.contractId, r.account, r.fullId, r.suggested || "", r.how, r.orders, r.added, r.held, r.students || "", r.amount, r.first ? FY27_monthToDate_(r.first) : "", r.last ? FY27_monthToDate_(r.last) : "", todo, r.typedId || "", r.move || ""]);
+  });
+  ["Contract ID", "Full ID used", "Suggested Full ID", "Your Full ID", "Move?"].forEach(function (h) { sh.getRange(1, col(h), out.length, 1).setNumberFormat("@"); });   // IDs and contract numbers stay text (a typed ID is not turned into a number)
+  sh.getRange(1, 1, out.length, H.length).setValues(out);
+  FY27_formatColumns_(sh, 2, rows.length, [[col("Orders"), "0"], [col("Added"), "0"], [col("Held back"), "0"], [col("Est. students"), "#,##0"], [col("Order $"), "$#,##0"], [col("First start"), "mmm-yy"], [col("Last start"), "mmm-yy"]]);
+  sh.setFrozenRows(1); sh.setFrozenColumns(3);
+  sh.getRange(1, 1, 1, H.length).setFontWeight("bold").setBackground("#E7EDF6").setWrap(true);
+  FY27_markInputColumns_(sh, [col("Your Full ID"), col("Move?")], rows.length);
+  const colour = { "Needs Full ID": "#F4CCCC", "Check": "#FCE5CD", "Moved": "#D9EAD3", "Added": "#FFFFFF", "Partly added": "#FFF2CC" };
+  rows.forEach(function (r, i) { sh.getRange(2 + i, 2).setBackground(colour[r.status] || "#FFFFFF"); });
+  const widths = { "Type": 140, "Status": 100, "School": 240, "Contract ID": 70, "Account used": 240, "Full ID used": 140, "Suggested Full ID": 140, "How matched": 220, "Orders": 55, "Added": 55, "Held back": 60, "Est. students": 70, "Order $": 85, "First start": 65, "Last start": 65, "What to do": 420, "Your Full ID": 150, "Move?": 60 };
+  FY27_setWidths_(sh, H.map(function (h) { return widths[h] || 90; }));
+  sh.getRange(1, 1, out.length, H.length).createFilter();
+  sh.getRange(1, col("Type")).setNote("Source tab: '" + rawTabName + "' (a raw OTC export).\n" + st.raw + " raw rows; " + st.considered + " start on or after " + (cfg.OTC2 && cfg.OTC2.FROM_MONTH || "the start") + "; " + st.alreadyThere +
+    " were already in the main OTC tab (same booking, product code and start month); " + st.added + " added ($" + Math.round(st.addedValue).toLocaleString() + "); " + st.held + " held back for lack of an account.\n" +
+    "Contract owner differs = the two exports put the same contract under different accounts. Nothing moves until you type Yes in Move?.\nMissing orders = orders only the raw export has.");
+  sh.getRange(1, col("Your Full ID")).setNote("Needs Full ID rows: paste the account's Full ID (15 or 18 characters, from the CSM Forecast or Salesforce tab). The orders are added at the next refresh.\nContract owner differs rows: leave blank to move the contract to the Suggested Full ID, or paste a different Full ID.");
+  sh.getRange(1, col("Move?")).setNote("Contract owner differs rows only. Type Yes to give every main-tab row of this contract to the other account (the raw export's school). The main OTC tab itself is never edited; this is applied on each refresh. Clear it to undo.");
   return sh;
 }
 

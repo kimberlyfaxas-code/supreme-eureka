@@ -37,6 +37,8 @@ const FY27_CFG = {
     TABLEAU: "Tableau Bookings Data",
     OTC: "otc_rerun_nov_10_2026",
     OTC_PREFIX: "otc_",
+    OTC2_PREFIX: "OTC Raw Export",   // optional second OTC pull (raw export). Only orders missing from the main OTC tab are added, tagged source "OTC 2"
+    OTC2_CHECK: "OTC 2 Check",       // read-only list of what OTC 2 added, plus a Full ID column for accounts it could not match
     SALESFORCE: "Salesforce Data - KF-2026-11-09-10-27-24",
     SALESFORCE_PREFIX: "Salesforce Data",
     // Outputs
@@ -162,7 +164,7 @@ const FY27_CFG = {
   CARRY_OPEN_SLIP_RATE: 0,
   CARRY_OPEN_SLIP_MONTH: 1,
 
-  SOURCES: { TABLEAU: "Tableau", OTC: "OTC", MANUAL: "Manual Add On", CARRY: "2026 Carry-In" },
+  SOURCES: { TABLEAU: "Tableau", OTC: "OTC", OTC2: "OTC 2", MANUAL: "Manual Add On", CARRY: "2026 Carry-In" },
 
   // Adjustments (extra / dropped students) are small. A line larger than this (positive or negative) is
   // treated as a real booking that is already part of the baseline total, so it is never DERIVED as a
@@ -380,6 +382,9 @@ const FY27_CFG = {
   //             cohort whose first period has not booked yet. Tested on the Nov-2026 export: 332 of the 337 such 2027 rows sit in a cohort
   //             (same account + cohort_name) whose period 1 exists and has not booked. This is the right definition.
   //  "period" = also treat Cohort Code Billing Period >= 2 as a rebooking (not recommended).
+  // OTC 2: a second, raw OTC export (tab name starts with SHEETS.OTC2_PREFIX). Orders already in the main OTC tab are never added twice (matched on booking + product code + start month).
+  // FROM_MONTH: ignore raw orders that start before this month (old history the main export does not need).
+  OTC2: { ENABLED: true, FROM_MONTH: "2025-01" },
   REBOOKING_BASIS: "code",
 
   // Billing IDs that start with "A" + digits are BOS (new billing system) and never appear in OTC

@@ -2398,4 +2398,79 @@ function test82() {
   assert.strictEqual(full.lines.reduce((t, x) => t + x.forecastAmount, 0), base.lines.reduce((t, x) => t + x.forecastAmount, 0), "flagging changes no dollars");
 })();
 
+// OTC 2: a second, raw OTC export fills gaps in the main one
+(function () {
+  const A = "0014u000025P6", FH = A + "EGAA0", ME = A + "PuAAK", i15 = (v) => v.slice(0, 15);
+  const raw = (o) => Object.assign({ contract_id: "6512", school_name: "Fort Hays State University", contract_start_date: new Date(2026, 4, 1), contract_end_date: new Date(2028, 4, 1), booking_id: "PO-2604-0052152",
+    cohort_id: "2", cohort_name: "Dec 2027 On Campus", cohort_code: "ODWC27064", dne_flag: "N", order_id: "1", est_start_date: "Feb-27", est_end_date: "Apr-27", act_start_date: "", act_end_date: "", program: "NCLEX RN",
+    product_type: "Prep Select", product_code: "OLNCLSYR", est_count: 10, billable: "", free_repeats: "", final_count: "", price: 199, total: 1990, status_desc: "Roster" }, o);
+  const main = (o) => otc(Object.assign({ "Full ID": FH, "Account Name": "Fort Hays State University", "Contract ID": "5774", "Contract Start Date": "2024-05-01", "Contract End Date": "2026-05-01", booking_id: "PO-2402-0044512",
+    "Product Group": "NURSING COURSE", "Product Name": "Prep Select", product_type: "Prep Select", product_code: "OLNCLSYR", order_estimated_start_date: "2026-02-01", "Estimated or Actual Order Total": "1990" }, o));
+  const sfRow = { "Account Name": "Fort Hays State University", "FULL ID": FH };
+  const go = (rawRows, mainRows, typed) => E.FY27_otc2Rows_(rawRows, mainRows, [sfRow], typed || [], CFG);
+
+  // "Sep-14" pasted into Sheets becomes the DATE Sep 14 of this year: the year is the day of the month
+  assert.strictEqual(E.FY27_otc2Month_(new Date(2026, 8, 14)), "2014-09");
+  assert.strictEqual(E.FY27_otc2Month_(new Date(2026, 11, 27)), "2027-12");
+  assert.strictEqual(E.FY27_otc2Month_("Dec-27"), "2027-12", "plain text is read the usual way");
+  assert.strictEqual(E.FY27_otc2Month_(""), "");
+
+  // a new contract the main export does not have is added, tagged OTC 2, in the main tab's layout
+  let r = go([raw()], [main()]);
+  assert.strictEqual(r.rows.length, 1); const x = r.rows[0];
+  assert.strictEqual(x["Full ID"], i15(FH)); assert.strictEqual(x.source, "OTC 2"); assert.strictEqual(x["Contract End Date"], "2028-05-01"); assert.strictEqual(x.order_estimated_start_date, "2027-02-01");
+  assert.strictEqual(x["Product Group"], "NURSING COURSE"); assert.strictEqual(x["Product Name"], "Prep Select"); assert.strictEqual(x["Price Per Student"], 199);
+  assert.strictEqual(x["Cohort Code (if present, then this is a rebooking)"], "ODWC27064"); assert.strictEqual(x["Cohort Code Billing Period"], "1"); assert.ok(/^OTC2\|/.test(x.order_enrollment_id));
+  assert.strictEqual(r.review[0].how, "Contract ID is in the main OTC tab" === r.review[0].how ? r.review[0].how : "Account name matches the main OTC tab", "matched by name"); assert.strictEqual(r.review[0].status, "Added");
+  // an order the main export already has (same booking + product + start month) is never added twice; extra copies beyond the main count are
+  const dup = main({ booking_id: "PO-2604-0052152", "Contract ID": "6512", order_estimated_start_date: "2027-02-01" });
+  assert.strictEqual(go([raw()], [dup]).rows.length, 0, "already there");
+  assert.strictEqual(go([raw(), raw()], [dup]).rows.length, 1, "two raw orders, one in the main tab: one is added");
+  assert.strictEqual(go([raw({ est_start_date: "Feb-24" })], [main()]).rows.length, 0, "before FROM_MONTH (" + CFG.OTC2.FROM_MONTH + ") is ignored");
+  assert.strictEqual(go([raw({ est_start_date: new Date(2026, 1, 27) })], [main()]).rows[0].order_estimated_start_date, "2027-02-01", "a date-typed month is read as Feb 2027");
+  assert.strictEqual(go([raw({ cohort_name: new Date(2026, 11, 27) })], [main()]).rows[0].cohort_name, "Dec 2027", "a date-typed cohort name is shown as Mon YYYY");
+  assert.strictEqual(go([raw({ dne_flag: "Y" })], [main()]).rows[0].cohort_dne_flag, "TRUE");
+  assert.strictEqual(go([], [main()]).rows.length, 0); assert.strictEqual(go(undefined, [main()]).main.length, 1, "no raw tab: nothing changes");
+
+  // an account that cannot be tied to one account is held back and listed, never guessed
+  r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()]);
+  assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Needs Full ID"); assert.strictEqual(r.stats.held, 1); assert.ok(/type the Full ID/.test(r.review[0].why));
+  r = E.FY27_otc2Rows_([raw({ contract_id: "7000", booking_id: "", school_name: "Twin College" })], [main()], [{ "Account Name": "Twin College", "FULL ID": A + "1" }, { "Account Name": "Twin College", "FULL ID": A + "2" }], [], CFG);
+  assert.strictEqual(r.rows.length, 0); assert.ok(/2 different accounts/.test(r.review[0].why), "ambiguous name");
+  // the ID typed on the OTC 2 Check tab is used
+  r = go([raw({ contract_id: "7000", booking_id: "", school_name: "Brand New College" })], [main()], [{ Type: "Missing orders", School: "Brand New College", "Contract ID": "7000", "Your Full ID": A + "ZZZ" }]);
+  assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.rows[0]["Full ID"], i15(A + "ZZZ")); assert.strictEqual(r.review[0].typedId, i15(A + "ZZZ")); assert.strictEqual(r.review[0].status, "Added");
+  // an unknown product code is held back
+  r = go([raw({ product_code: "ZZZ" })], [main()]); assert.strictEqual(r.rows.length, 0); assert.strictEqual(r.review[0].status, "Partly added"); assert.strictEqual(r.stats.held, 1);
+
+  // the main export gives contract 6512 to the University of Maine; the raw export says Fort Hays
+  const wrong = main({ "Full ID": ME, "Account Name": "University of Maine - Orono", "Contract ID": "6512", "Contract End Date": "2028-05-01", booking_id: "PO-2604-0052152", order_estimated_start_date: "2027-02-01", "Estimated or Actual Order Total": "1990" });
+  r = go([raw()], [wrong]);
+  const cf = r.review.filter((v) => v.type === "Contract owner differs");
+  assert.strictEqual(cf.length, 1); assert.strictEqual(cf[0].contractId, "6512"); assert.strictEqual(cf[0].fullId, i15(ME)); assert.strictEqual(cf[0].suggested, i15(FH)); assert.strictEqual(cf[0].status, "Check");
+  assert.strictEqual(i15(r.main[0]["Full ID"]), i15(ME), "nothing moves until the user says Yes"); assert.strictEqual(r.rows.length, 0, "the order is already there (under Maine)");
+  const yes = [{ Type: "Contract owner differs", School: "Fort Hays State University", "Contract ID": "6512", "Move?": "Yes" }];
+  r = go([raw()], [wrong], yes);
+  assert.strictEqual(r.main[0]["Full ID"], i15(FH)); assert.strictEqual(r.main[0]["Account Name"], "Fort Hays State University"); assert.strictEqual(wrong["Full ID"], ME, "the input row is not edited");
+  assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs")[0].status, "Moved"); assert.strictEqual(r.stats.movedRows, 1);
+  r = go([raw()], [wrong], [{ Type: "Contract owner differs", School: "Fort Hays State University", "Contract ID": "6512", "Move?": "yes", "Your Full ID": A + "QQQ" }]);
+  assert.strictEqual(r.main[0]["Full ID"], i15(A + "QQQ"), "an ID typed next to Yes wins over the suggestion");
+  // the same account under a different spelling is not a conflict
+  r = go([raw({ school_name: "Fort Hays State Univ" })], [main({ "Contract ID": "6512", booking_id: "PO-2604-0052152" })]);
+  assert.strictEqual(r.review.filter((v) => v.type === "Contract owner differs").length, 0);
+  assert.ok(E.FY27_otc2Share_(E.FY27_otc2Tokens_("The Childrens Center, Inc"), E.FY27_otc2Tokens_("The Children\u00e2\u20ac\u2122s Center Inc")), "children / childrens");
+
+  // through the whole build: the contract that was missing stops Fort Hays from being "pending", and the new cohort carries the OTC 2 tag
+  const tb = tab({ "FULL ID": FH, "Billing ID": "0013b00001npT4o", "Account Name": "Fort Hays State University", "Product Group": "NURSING COURSE", "Product Name": "NCLEX RN - Prep Select",
+    "Baseline Booking Month - Tableau": "2/1/2026", "Forecast Month - Tableau": "2/1/2027", "Baseline Amount - Tableau": "2000" });
+  const baseInput = { tableau: [tb], salesforce: [{ "FULL ID": FH, "Account Name": "Fort Hays State University", "Client Success Manager": "Pat" }], overrides: [], adjustments: [], now: new Date(2026, 10, 23) };
+  const before = E.FY27_buildForecast(Object.assign({}, baseInput, { otc: [main()] }), CFG);
+  assert.ok(before.lines.some((l) => l.expectation === CFG.PENDING_CATEGORY), "without OTC 2 the expired contract makes the line pending");
+  const o2 = E.FY27_otc2Rows_([raw()], [main()], baseInput.salesforce, [], CFG);
+  const after = E.FY27_buildForecast(Object.assign({}, baseInput, { otc: o2.main.concat(o2.rows) }), CFG);
+  assert.ok(!after.lines.some((l) => l.expectation === CFG.PENDING_CATEGORY), JSON.stringify(after.lines.map((l) => [l.forecastMonth, l.forecastAmount, l.expectation, l.contractEnd, l.forecastSource])));
+  assert.ok(after.lines.some((l) => /OTC 2/.test(l.forecastSource)), "the line shows where it came from: " + JSON.stringify(after.lines.map((l) => l.forecastSource)));
+  CFG.OTC2.ENABLED = true;
+})();
+
 console.log("all engine tests passed");

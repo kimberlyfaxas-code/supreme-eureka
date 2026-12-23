@@ -54,7 +54,7 @@ const ScriptApp = { getOAuthToken: () => "tok" };
 const GmailApp = { getAliases: () => ["med@example.com"] };
 Utilities.base64EncodeWebSafe = (b) => Buffer.from(b).toString("base64url"); Utilities.base64Encode = (b) => Buffer.from(b).toString("base64"); Utilities.newBlob = (str) => ({ getBytes: () => Buffer.from(str, "utf8") });
 const api = new Function("SpreadsheetApp", "LockService", "Session", "Utilities", "Charts", "UrlFetchApp", "ScriptApp", "GmailApp", src +
-  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writeQ4Overlap_, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_ensureRollupSheet_, FY27_writeProductRollup_, FY27_pivotPlan_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
+  "\nreturn { FY27_CFG, FY27_buildForecast, FY27_backtest_, FY27_writeForecast_, FY27_writeReview_, FY27_writeBacktest_, FY27_ensureOverridesSheet_, FY27_ensureManualSheet_, FY27_ensureMergeSheet_, FY27_writeDashboard_, FY27_writeBaselineReview_, FY27_writeOtcReview_, FY27_appendRunLog_, FY27_appendSnapshot_, FY27_writeWhatChanged_, FY27_writeBaselineRefresh_, FY27_applyBaselinePlan_, FY27_ensurePriorLossSheet_, FY27_writePriorLossCheck_, FY27_ensureOtcTagsSheet_, FY27_writeOtcTagStatus_, FY27_OTC_COLUMNS, FY27_ensureBaselineTagsSheet_, FY27_writeBaselineTagStatus_, FY27_onEditBaseline_, FY27_BASELINE_COLUMNS, FY27_writeRetentionGroups_, FY27_retentionByGroup_, FY27_ensureIhpSheet_, FY27_addLinkIds_, FY27_writeMergeStatus_, FY27_ensureReadMe_, FY27_writeCsmSheet_, FY27_tableWarning_, FY27_writeAdjustmentLines_, FY27_writePendingContracts_, FY27_writeQ4Overlap_, FY27_writeOtc2Check_, FY27_OTC2_HEADER, FY27_writePendingSummary_, FY27_pendingRows_, FY27_adjustmentRows_, FY27_splitAdjustmentLines_, FY27_writeOverrideStatus_, FY27_writeManualStatus_, FY27_onEdit_, FY27_logChanges_, FY27_CHANGE_LOG_HEADER, FY27_helpHtml_, FY27_writeRosterOutreach_, FY27_buildSalesloftFile_, FY27_rosterMarkSentCore_, FY27_ensureRollupSheet_, FY27_writeProductRollup_, FY27_pivotPlan_, FY27_rosterEmailSend, FY27_rosterEmailTest, FY27_ensureTemplateSheet_, FY27_ROSTER_TEMPLATE_HEADER, FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER, FY27_HOLD_VALUE, FY27_csmHeaders_, FY27_retentionModels_, FY27_historicalRetention_, FY27_team2026Retention_ };")(SpreadsheetApp, { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) }, Session, Utilities, Charts, UrlFetchApp, ScriptApp, GmailApp);
 const CFG = api.FY27_CFG;
 CFG.USE_ADJUSTMENTS_TAB = true;
 
@@ -751,6 +751,26 @@ assert.strictEqual(ovWrites.length, 0);
   api.FY27_writeQ4Overlap_(ss, { rows: [], byStatus: {} }, false);
   assert.ok(/Nothing to compare with/.test(sheets[CFG.SHEETS.Q4_OVERLAP].cells["1,1"]), "no reference tabs: says what to add");
   api.FY27_writeQ4Overlap_(ss, undefined, true);   // never throws on a missing result
+}
+
+// OTC 2 Check tab
+{
+  const rv = (o) => Object.assign({ type: "Missing orders", school: "Fort Hays State University", contractId: "6512", bookingId: "PO-2604-0052152", account: "Fort Hays State University", fullId: "0014u000025P6EG", suggested: "", how: "Contract ID is in the main OTC tab",
+    orders: 12, added: 12, held: 0, students: 240, amount: 47760, first: "2026-09", last: "2028-04", status: "Added", why: "", typedId: "", move: "" }, o);
+  const o2 = { stats: { raw: 18660, considered: 10368, alreadyThere: 9813, added: 12, addedValue: 47760, held: 3, heldValue: 900, conflicts: 1, moved: 0, movedRows: 0 },
+    review: [rv({ type: "Contract owner differs", school: "Fort Hays State University", account: "University of Maine - Orono", fullId: "0014u000025P6Pu", suggested: "0014u000025P6EG", status: "Check", why: "The raw export puts this contract under Fort Hays.", move: "Yes", orders: 26, added: 0 }),
+      rv({ status: "Needs Full ID", school: "TCAT - Dickson", contractId: "6717", fullId: "", added: 0, held: 45, typedId: "0014u000025PZZZ", why: "No account with this name: type the Full ID" }), rv({})] };
+  api.FY27_writeOtc2Check_(ss, o2, "OTC Raw Export - 12.23.26");
+  const sh = sheets[CFG.SHEETS.OTC2_CHECK], g = sh.grids[0];
+  assert.deepStrictEqual(g.vals[0], api.FY27_OTC2_HEADER); assert.strictEqual(g.vals.length, 4);
+  assert.ok(g.vals.every((r) => r.length === api.FY27_OTC2_HEADER.length), "every row as wide as the header");
+  const H = api.FY27_OTC2_HEADER, yourId = H.indexOf("Your Full ID"), moveC = H.indexOf("Move?");
+  assert.strictEqual(g.vals[1][moveC], "Yes", "a typed Yes is written back"); assert.strictEqual(g.vals[2][yourId], "0014u000025PZZZ", "a typed Full ID is written back");
+  assert.ok(g.vals.slice(1).every((r) => r.every((v) => typeof v !== "string" || v[0] !== "=")), "plain values only");
+  assert.ok(sh.filterCreated, "filter");
+  api.FY27_writeOtc2Check_(ss, { stats: o2.stats, review: [] }, "OTC Raw Export - 12.23.26");
+  assert.ok(/has nothing the main OTC tab is missing/.test(sheets[CFG.SHEETS.OTC2_CHECK].cells["1,1"]));
+  api.FY27_writeOtc2Check_(ss, undefined, "x");   // never throws on a missing result
 }
 
 assert.ok(sheets[CFG.SHEETS.OVERRIDES].writes.length >= 1, "overrides header written");
