@@ -757,7 +757,7 @@ function FY27_appendRunLog_(ss, result, timings) {
   const header = ["Built", "Actuals complete through", "Baseline rows", "Baseline $", "Baseline $ " + ym(10), "Baseline $ " + ym(11), "Baseline $ " + ym(12), "Forecast lines", "Forecast $ (full)", "Weighted $",
     "OTC cohorts matched to baseline", "Cells filled from Salesforce", "CSM changes NOT matched", "Baseline tags NOT matched", "OTC tags NOT matched", "Seconds by stage",
     "Pending contract lines", "Pending contract accounts", "Pending $ (full)", "Pending $ (weighted)"];
-  const pend = (result.lines || []).filter(function (L) { return L.expectation === "Pending Contract"; }), pendIds = {};
+  const pend = (result.lines || []).filter(function (L) { return L.expectation === "Pending Contract" && FY27_pendingCounts_(L); }), pendIds = {};
   pend.forEach(function (L) { pendIds[L.fullId || L.accountName] = true; });
   const ovNF = count(s.overrideStatus);
   const row = [new Date(), FY27_addMonths_(s.actualsThrough, -1), (result.baselineRows || []).length, s.baseline.tableau + s.baseline.adjustmentsTab, sumMonth(ym(10)), sumMonth(ym(11)), sumMonth(ym(12)),
@@ -1648,7 +1648,7 @@ function FY27_writePendingContracts_(ss, lines) {
   FY27_protectCalc_(sh, []);
   sh.getRange(1, colOf("Months Past End")).setNote("Months between the contract end and the forecast month (blank when OTC has no contract end date). The age buckets in the Age Bucket column and on the Pending Summary tab use it.");
   sh.getRange(1, colOf("Forecast $ (full)")).setNote("A pending contract has ended, or has no contract in OTC yet, so renewal is likely but unsigned. " + a.rows.length + " lines, " + a.accounts +
-    " accounts, $" + Math.round(a.full).toLocaleString() + " at full value, $" + Math.round(a.weighted).toLocaleString() + " weighted (weight by the account's rating). To change a line, use the CSM Forecast tab.");
+    " accounts, $" + Math.round(a.full).toLocaleString() + " at full value, $" + Math.round(a.weighted).toLocaleString() + " weighted (weight by the account's rating). Does not include Black accounts (gone) or Gray accounts (teach-out). To change a line, use the CSM Forecast tab.");
   return sh;
 }
 
@@ -1773,7 +1773,7 @@ function FY27_writePendingSummary_(ss, lines) {
   };
   const withData = function (fixed, h) { const have = own(h); return fixed.concat(have.filter(function (v) { return fixed.indexOf(v) < 0; })); };
   sh.getRange("A1").setValue("Pending contracts: summary").setFontSize(14).setFontWeight("bold");
-  sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC). Pick a product group, a CSM, a parent account and / or a forecast period (J3). Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
+  sh.getRange("A2").setValue("Formulas over the '" + cfg.SHEETS.PENDING_CONTRACTS + "' tab (all " + year + " lines whose contract has ended or has no end date in OTC; does not include Black or Gray accounts). Pick a product group, a CSM, a parent account and / or a forecast period (J3). Full $ = if every line renews in full; Weighted $ = what the forecast carries. Age = months between the contract end and the forecast month.");
   sh.getRange("A3").setValue("Product group"); sh.getRange("D3").setValue("CSM"); sh.getRange("G3").setValue("Parent account"); sh.getRange("I3").setValue("Forecast period");
   sh.getRange("B3").setValue(pick(keep.group, ["All"].concat(groups), "All"));
   sh.getRange("E3").setValue(pick(keep.csm, ["All"].concat(csms), "All"));
@@ -2030,7 +2030,7 @@ function FY27_writeDashboard_(ss, result, rawHistory) {
 
   // pending contracts (columns M..Q, beside the drill-down, which fills G..L; the period / group / CSM pickers apply)
   sh.getRange("M28").setFormula("=\"Pending contracts: \"&O6&\" accounts, \"&TEXT(Q6,\"$#,##0\")&\" at full value\"").setFontWeight("bold").setFontSize(12);
-  sh.getRange("M29").setValue("Contract ended or not in OTC yet, so renewal is likely but unsigned. Weighted by the account's rating. The full list is on the Pending Contracts tab.").setFontColor("#888888").setFontSize(8);
+  sh.getRange("M29").setValue("Contract ended or not in OTC yet, so renewal is likely but unsigned. Weighted by the account's rating. Does not include Black or Gray (teach-out) accounts. The full list is on the Pending Contracts tab.").setFontColor("#888888").setFontSize(8);
   sh.getRange("M30:Q30").setValues([["Rating", "Lines", "Accounts", "Full value", "Weighted"]]).setFontWeight("bold").setBackground("#E7EDF6");
   const ratingRows = ["Green", "Yellow", "Red", "Gray", "Black"];
   const pcBase = function (rate) { return PC + "$" + pcl.E + ":$" + pcl.E + ",\">=\"&$S$3," + PC + "$" + pcl.E + ":$" + pcl.E + ",\"<=\"&$S$4," + PC + "$" + pcl.C + ":$" + pcl.C + ",$S$5," + PC + "$" + pcl.A + ":$" + pcl.A + ",$S$6" + (rate ? "," + PC + "$" + pcl.G + ":$" + pcl.G + ",$M" + rate : ""); };

@@ -1912,6 +1912,19 @@ function test82() {
   assert.ok(big.flags.some((f) => /too large to be one/.test(f)), big.flags.join(" | "));
   assert.strictEqual(small.reason, "Adjustment", "a small odd line is still a likely adjustment");
 }
+// 99b. Gray (teach-out) lines are not on the Pending Contracts list or in its totals
+{
+  const t = [tab({ "FULL ID": "0014u000025PNG0001", "Billing ID": "001PNG1", "Baseline Amount - Tableau": "1000", "Rating": "Gray" }),
+             tab({ "FULL ID": "0014u000025PNG0002", "Billing ID": "001PNG2", "Baseline Amount - Tableau": "2000", "Rating": "Green" })];
+  const o = [otc({ "Full ID": "0014u000025PNG0001", "Contract Start Date": "2024-01-01", "Contract End Date": "2026-06-30", "order_estimated_start_date": "2027-02-01" }),
+             otc({ "Full ID": "0014u000025PNG0002", "Contract Start Date": "2024-01-01", "Contract End Date": "2026-06-30", "order_estimated_start_date": "2027-02-01" })];
+  const r = run(t, o, []);
+  const a = E.FY27_pendingRows_(r.lines), ri = a.header.indexOf("Rating");
+  assert.ok(r.lines.some((l) => l.expectation === "Pending Contract" && l.rating === "Gray"), "the Gray line is Pending in the forecast");
+  assert.ok(a.rows.length > 0 && a.rows.every((x) => x[ri] !== "Gray"), "no Gray row on the pending list");
+  assert.strictEqual(a.accounts, 1);
+}
+
 // 99. Pending Contracts tab rows: only Pending lines, with why, totals and the account count
 {
   const t = [
