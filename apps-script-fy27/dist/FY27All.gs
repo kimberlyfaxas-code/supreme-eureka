@@ -227,6 +227,12 @@ const FY27_CFG = {
   // already exist in OTC are forecast. (The OTC-backed rebookings of Black accounts used to be forecast too.)
   BLACK_ACCOUNTS_GONE: true,
 
+  // Dec 24: a Gray (teach-out) account is forecast only for rebookings of cohorts that exist in OTC (and orders already booked). A baseline line
+  // with no OTC rebooking behind it is roster chasing (a new cohort assumed from last year) and is zeroed (Not Expected, "No Revenue This Term").
+  // GRAY_KEEP_PENDING: a Pending Contract line (the contract ended, renewal unsigned) stays at the Gray pending weight; set false to zero those too.
+  GRAY_ZERO_ROSTER_CHASING: true,
+  GRAY_KEEP_PENDING: true,
+
   // At Risk + weighting. Lines with no OTC cohort behind them (baseline repeated by assumption) are the weakest
   // evidence: in the 2026 backtest the team zeroed about half of them. They are marked At Risk, and totals use a
   // WEIGHTED amount (Forecast Amount x weight by Forecast Category) so At Risk is not counted at full value.
@@ -2317,6 +2323,23 @@ function FY27_buildForecast(input, cfg) {
       L.reason = "Lost";
       L.segment = "Black rating: account is gone";
       L.flags.push("Black rating: account is gone, nothing expected (Gray accounts are the teach-outs)");
+    });
+  }
+  /* ---- 2-00b2. Gray (teach-out) accounts: only rebookings of existing cohorts and booked orders; roster chasing is zeroed ---- */
+  if (cfg.GRAY_ZERO_ROSTER_CHASING) {
+    lines.forEach(function (L) {
+      const rk = FY27_str_(L.rating).toLowerCase();
+      if ((rk !== "gray" && rk !== "grey") || L.isManual || L.status === "Booked" || L.expectation === "Not Expected" || L.forecastSource === cfg.SOURCES.CARRY) return;
+      if (L.bookingType === "Rebooking") return;                                   // backed by an OTC cohort with a cohort code
+      if (cfg.GRAY_KEEP_PENDING && L.expectation === cfg.PENDING_CATEGORY) return;
+      L.valueIfBooked = L.valueIfBooked || L.forecastAmount;
+      L.expectation = "Not Expected";
+      L.forecastAmount = 0;
+      L.weightOverride = undefined;
+      L.reason = "No Revenue This Term";
+      L.stage = "";
+      L.segment = "Gray teach-out: roster chasing zeroed";
+      L.flags.push("Gray (teach-out) account: only rebookings of existing cohorts are forecast; this line has no OTC rebooking behind it, so it is zeroed (roster chasing)");
     });
   }
   /* ---- 2-00c. A line with no product group is in the totals but under no product line on the Dashboard: flag it ---- */

@@ -1920,6 +1920,23 @@ function FY27_buildForecast(input, cfg) {
       L.flags.push("Black rating: account is gone, nothing expected (Gray accounts are the teach-outs)");
     });
   }
+  /* ---- 2-00b2. Gray (teach-out) accounts: only rebookings of existing cohorts and booked orders; roster chasing is zeroed ---- */
+  if (cfg.GRAY_ZERO_ROSTER_CHASING) {
+    lines.forEach(function (L) {
+      const rk = FY27_str_(L.rating).toLowerCase();
+      if ((rk !== "gray" && rk !== "grey") || L.isManual || L.status === "Booked" || L.expectation === "Not Expected" || L.forecastSource === cfg.SOURCES.CARRY) return;
+      if (L.bookingType === "Rebooking") return;                                   // backed by an OTC cohort with a cohort code
+      if (cfg.GRAY_KEEP_PENDING && L.expectation === cfg.PENDING_CATEGORY) return;
+      L.valueIfBooked = L.valueIfBooked || L.forecastAmount;
+      L.expectation = "Not Expected";
+      L.forecastAmount = 0;
+      L.weightOverride = undefined;
+      L.reason = "No Revenue This Term";
+      L.stage = "";
+      L.segment = "Gray teach-out: roster chasing zeroed";
+      L.flags.push("Gray (teach-out) account: only rebookings of existing cohorts are forecast; this line has no OTC rebooking behind it, so it is zeroed (roster chasing)");
+    });
+  }
   /* ---- 2-00c. A line with no product group is in the totals but under no product line on the Dashboard: flag it ---- */
   lines.forEach(function (L) {
     if (FY27_str_(L.productGroup).trim() !== "" || L.expectation === "Not Expected" && !(FY27_num_(L.forecastAmount) > 0)) return;

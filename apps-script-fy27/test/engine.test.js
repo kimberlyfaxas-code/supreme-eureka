@@ -63,11 +63,15 @@ const run = (t, o, sf, ov, adj) => E.FY27_buildForecast({ tableau: t, otc: o, sa
   assert.strictEqual(mk("Green").lines[0].bookingType, "Roster Chasing");
   assert.strictEqual(mk("Green").lines[0].credit, "Renewal");   // Tableau col U says Renewal
   assert.strictEqual(mk("Green").lines[0].forecastAmount, 1000);
-  // gray: the roster-chasing cohort is dropped; the baseline repeats as an assumed rebooking
+  // gray: the roster-chasing cohort is dropped; the baseline would repeat as an assumed rebooking, but a Gray account is forecast only for
+  // rebookings of existing OTC cohorts, so the line is zeroed (roster chasing)
   const g = mk("Gray");
   assert.strictEqual(g.lines.length, 1);
   assert.strictEqual(g.lines[0].bookingType, "Rebooking (assumed)");
-  assert.strictEqual(g.lines[0].forecastAmount, 1000);
+  assert.strictEqual(g.lines[0].forecastAmount, 0);
+  assert.strictEqual(g.lines[0].expectation, "Not Expected");
+  assert.strictEqual(g.lines[0].reason, "No Revenue This Term");
+  assert.strictEqual(g.lines[0].baselineAmount, 1000, "the baseline never changes with a rating");
   assert.strictEqual(g.stats.ignoredRosterChasing.cohorts, 1);
   // black: no OTC-backed rebooking exists, so nothing is forecast (value kept)
   const b = mk("Black");
@@ -1923,6 +1927,21 @@ function test82() {
   assert.ok(r.lines.some((l) => l.expectation === "Pending Contract" && l.rating === "Gray"), "the Gray line is Pending in the forecast");
   assert.ok(a.rows.length > 0 && a.rows.every((x) => x[ri] !== "Gray"), "no Gray row on the pending list");
   assert.strictEqual(a.accounts, 1);
+}
+
+// 98b. Gray: a rebooking (cohort code in OTC) stays in the forecast; the Pending Contract weight is kept; GRAY_ZERO_ROSTER_CHASING off restores the assumed line
+{
+  const id = "0014u000025P7Y7AAK";
+  const mk = (extra) => run([tab({ "FULL ID": id, "Rating": "Gray" })], [otc(Object.assign({ "Full ID": id }, extra))]);
+  const reb = mk({ "Cohort Code (if present, then this is a rebooking)": "NUR-2026-A" });
+  assert.strictEqual(reb.lines[0].bookingType, "Rebooking");
+  assert.strictEqual(reb.lines[0].forecastAmount, 1000, "OTC rebooking of an existing cohort is still forecast for Gray");
+  const ended = mk({ "Contract End Date": "2026-06-30" });
+  const pl = ended.lines.filter((l) => l.expectation === "Pending Contract");
+  assert.ok(pl.length === 1 && pl[0].forecastAmount > 0, "a Gray Pending Contract line keeps its amount (and the 45% weight)");
+  const cfgOff = Object.assign({}, CFG); cfgOff.GRAY_ZERO_ROSTER_CHASING = false;
+  const off = E.FY27_buildForecast({ tableau: [tab({ "FULL ID": id, "Rating": "Gray" })], otc: [otc({ "Full ID": id })], salesforce: [], overrides: [], adjustments: [], manual: [], now: new Date(2026, 10, 18) }, cfgOff);
+  assert.strictEqual(off.lines[0].forecastAmount, 1000, "switch off = old behaviour");
 }
 
 // 99. Pending Contracts tab rows: only Pending lines, with why, totals and the account count

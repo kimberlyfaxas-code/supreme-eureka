@@ -481,6 +481,10 @@ A raw OTC export tab (name starts with `OTC Raw Export`, config `SHEETS.OTC2_PRE
 - A contract is never moved to a Black account (Medical University of the Americas - Nevis is Black under its parent R3 Education; Nevada Career Institute is Black under Marsha Fuerst): the row shows "Keep (Black)" and a typed Yes is ignored. A raw-export site that is not in the Salesforce tab by that name (Ambassador Education Solutions, MBS Service Company, OHSU - MAIN, EA Fortis Salt Lake City) has no suggestion: the row says to leave the contract with the main export's account unless you paste the right Full ID.
 - No colour rating at all (blank in both the Tableau and Salesforce tabs) is treated as old or bad data: orders for such an account are not added ("Not added (no rating)") and a contract is not moved to it ("Keep (no rating)"). An ID the user types in "Your Full ID" is their call and is honoured (Black still blocks). Ambassador Education Solutions is no longer a real site (Chamberlain has 3), so it stays out.
 
+### Dec 24: Gray accounts are forecast only for rebookings
+
+A Gray (teach-out) account keeps booked orders and OTC rebookings (a cohort code in OTC). A baseline line with no OTC rebooking behind it is roster chasing: it is set to Not Expected (reason "No Revenue This Term", flagged on the line) and the baseline stays. Gray Pending Contract lines stay in the forecast at the 45% Gray weight (`GRAY_KEEP_PENDING`); `GRAY_ZERO_ROSTER_CHASING` switches the whole rule off. On the current data: 41 Gray lines are zeroed, Gray weighted forecast goes from about $454K to $256K.
+
 ### Dec 24: Pending Contracts leaves out Gray accounts
 
 The Pending Contracts tab, the Pending Summary and the Dashboard pending block do not include Gray (teach-out) accounts, and Black accounts are not on it either (they are Not Expected). Gray lines stay in the forecast at the Gray weight; they are only left off the pending list and its totals. The tab note and summaries say so. The run log's pending columns also exclude Gray.
