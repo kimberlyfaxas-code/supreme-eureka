@@ -483,7 +483,7 @@ A raw OTC export tab (name starts with `OTC Raw Export`, config `SHEETS.OTC2_PRE
 
 ### Dec 24: Gray accounts are forecast only for rebookings
 
-A Gray (teach-out) account keeps booked orders and OTC rebookings (a cohort code in OTC). A baseline line with no OTC rebooking behind it is roster chasing: it is set to Not Expected (reason "No Revenue This Term", flagged on the line) and the baseline stays. Gray Pending Contract lines stay in the forecast at the 45% Gray weight (`GRAY_KEEP_PENDING`); `GRAY_ZERO_ROSTER_CHASING` switches the whole rule off. On the current data: 41 Gray lines are zeroed, Gray weighted forecast goes from about $454K to $256K.
+Gray = the account is leaving for another provider: it continues the cohorts already enrolled and enrols no new students or cohorts. So a Gray account keeps booked orders and OTC rebookings (a cohort code in OTC); every other line, including Pending Contract lines (unsigned renewals), is set to Not Expected (reason "No Revenue This Term", flagged on the line). The baseline stays. `GRAY_ZERO_ROSTER_CHASING` switches the rule off; `GRAY_KEEP_PENDING: true` keeps Gray pending lines at the 45% weight. On the current data 64 Gray lines are zeroed and the Gray weighted forecast goes from about $454K to $138K. Gray accounts now have no Pending Contract lines, so they are simply absent from the Pending Contracts tab.
 
 ### Dec 24: Pending Contracts leaves out Gray accounts
 

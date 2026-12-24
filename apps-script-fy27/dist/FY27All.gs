@@ -227,11 +227,12 @@ const FY27_CFG = {
   // already exist in OTC are forecast. (The OTC-backed rebookings of Black accounts used to be forecast too.)
   BLACK_ACCOUNTS_GONE: true,
 
-  // Dec 24: a Gray (teach-out) account is forecast only for rebookings of cohorts that exist in OTC (and orders already booked). A baseline line
-  // with no OTC rebooking behind it is roster chasing (a new cohort assumed from last year) and is zeroed (Not Expected, "No Revenue This Term").
-  // GRAY_KEEP_PENDING: a Pending Contract line (the contract ended, renewal unsigned) stays at the Gray pending weight; set false to zero those too.
+  // Dec 24: Gray = the account is leaving for another provider: it only continues the cohorts already enrolled and enrols no new students / cohorts.
+  // So a Gray account is forecast only for orders already booked and rebookings of cohorts that exist in OTC (a cohort code). Every other line,
+  // including a Pending Contract line (an unsigned renewal), is zeroed (Not Expected, "No Revenue This Term"); the baseline is unchanged.
+  // GRAY_KEEP_PENDING: true keeps Pending Contract lines at the Gray pending weight instead.
   GRAY_ZERO_ROSTER_CHASING: true,
-  GRAY_KEEP_PENDING: true,
+  GRAY_KEEP_PENDING: false,
 
   // At Risk + weighting. Lines with no OTC cohort behind them (baseline repeated by assumption) are the weakest
   // evidence: in the 2026 backtest the team zeroed about half of them. They are marked At Risk, and totals use a
