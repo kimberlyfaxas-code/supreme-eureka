@@ -69,6 +69,15 @@ function FY27_monthKey_(v) {
   }
   return "";
 }
+/** A month typed or picked on a manual tab: any form FY27_monthKey_ reads, or a bare month name ("January", "Jan") taken as that month of the forecast year. */
+function FY27_monthInYear_(v, year) {
+  const k = FY27_monthKey_(v);
+  if (k) return k;
+  const m = String(v === null || v === undefined ? "" : v).trim().match(/^([A-Za-z]{3})[A-Za-z]*\.?$/);
+  if (!m) return "";
+  const i = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[1].toLowerCase());
+  return i < 0 ? "" : year + "-" + FY27_pad2_(i + 1);
+}
 function FY27_monthIdx_(key) {
   if (!key) return NaN;
   const p = key.split("-");
@@ -2067,7 +2076,7 @@ function FY27_buildForecast(input, cfg) {
   (input.salesforce || []).forEach(function (r) { const o2 = FY27_str_(r["Student Org Id"]); if (o2 && !sfByOrg[o2]) sfByOrg[o2] = r; });
   (input.manual || []).forEach(function (r) {
     const idRaw = FY27_str_(FY27_pick_(r, ["Full ID", "FULL ID"])) || FY27_str_(r["Student Org ID"]);
-    const month = FY27_monthKey_(r["Forecast Month"]);
+    const month = FY27_monthInYear_(r["Forecast Month"], year);
     const amtRaw = FY27_str_(r["Amount"]);
     const group = FY27_str_(r["Product Group"]);
     if (!idRaw && !FY27_str_(r["Account Name"]) && !month && amtRaw === "" && !group) return;       // blank row
@@ -3707,7 +3716,7 @@ if (typeof module !== "undefined" && module.exports) {
     FY27_monthKey_: FY27_monthKey_, FY27_addMonths_: FY27_addMonths_, FY27_family_: FY27_family_,
     FY27_num_: FY27_num_, FY27_retentionSummary_: FY27_retentionSummary_, FY27_retentionByGroup_: FY27_retentionByGroup_, FY27_retentionModels_: FY27_retentionModels_, FY27_retentionModelResults_: FY27_retentionModelResults_,
     FY27_historicalRetention_: FY27_historicalRetention_, FY27_team2026Retention_: FY27_team2026Retention_,
-    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_pendingCounts_: FY27_pendingCounts_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
+    FY27_csmHeaders_: FY27_csmHeaders_, FY27_CSM_DETAIL: FY27_CSM_DETAIL, FY27_csmRows_: FY27_csmRows_, FY27_overrideRecFromCsmRow_: FY27_overrideRecFromCsmRow_, FY27_csmEditEffects_: FY27_csmEditEffects_, FY27_splitAdjustmentLines_: FY27_splitAdjustmentLines_, FY27_pendingRows_: FY27_pendingRows_, FY27_monthInYear_: FY27_monthInYear_, FY27_pendingCounts_: FY27_pendingCounts_, FY27_PENDING_COLUMNS: FY27_PENDING_COLUMNS, FY27_PENDING_AGE_BUCKETS: FY27_PENDING_AGE_BUCKETS, FY27_pendingAge_: FY27_pendingAge_, FY27_adjustmentRows_: FY27_adjustmentRows_, FY27_ADJ_COLUMNS: FY27_ADJ_COLUMNS, FY27_stampText_: FY27_stampText_,
     FY27_upsertOverride_: FY27_upsertOverride_, FY27_mainProduct_: FY27_mainProduct_, FY27_stripLength_: FY27_stripLength_, FY27_rollupMap_: FY27_rollupMap_, FY27_productRollup_: FY27_productRollup_, FY27_productClients_: FY27_productClients_, FY27_mergeLogoRule_: FY27_mergeLogoRule_, FY27_mailboxOf_: FY27_mailboxOf_, FY27_ROSTER_TEMPLATE_HEADER: FY27_ROSTER_TEMPLATE_HEADER, FY27_rosterTemplateDefaults_: FY27_rosterTemplateDefaults_, FY27_mergeText_: FY27_mergeText_, FY27_emailHtml_: FY27_emailHtml_, FY27_rosterEmails_: FY27_rosterEmails_, FY27_mimeMessage_: FY27_mimeMessage_, FY27_compareStamp_: FY27_compareStamp_, FY27_csmEditFields_: FY27_csmEditFields_, FY27_changeEntries_: FY27_changeEntries_, FY27_attachEdits_: FY27_attachEdits_, FY27_snapshotDeletePlan_: FY27_snapshotDeletePlan_, FY27_mergeLines_: FY27_mergeLines_, FY27_WC_MODES: FY27_WC_MODES, FY27_rosterOutreach_: FY27_rosterOutreach_, FY27_outreachTabRow_: FY27_outreachTabRow_, FY27_salesloftRows_: FY27_salesloftRows_, FY27_rosterSentPlan_: FY27_rosterSentPlan_, FY27_daysBetween_: FY27_daysBetween_, FY27_OUTREACH_HEADERS: FY27_OUTREACH_HEADERS, FY27_SALESLOFT_HEADER: FY27_SALESLOFT_HEADER, FY27_HOLD_HEADER: FY27_HOLD_HEADER, FY27_HOLD_VALUE: FY27_HOLD_VALUE, FY27_CHANGE_LOG_HEADER: FY27_CHANGE_LOG_HEADER, FY27_baselineReviewRows_: FY27_baselineReviewRows_, FY27_BASELINE_COLUMNS: FY27_BASELINE_COLUMNS, FY27_applyMerges_: FY27_applyMerges_, FY27_crosstabMonth_: FY27_crosstabMonth_, FY27_planBaselineRefresh_: FY27_planBaselineRefresh_, FY27_canonProduct_: FY27_canonProduct_, FY27_priorLossCheck_: FY27_priorLossCheck_, FY27_repairMonthColumn_: FY27_repairMonthColumn_, FY27_fillFromSalesforce_: FY27_fillFromSalesforce_, FY27_bridgeItems_: FY27_bridgeItems_, FY27_BRIDGE_STEPS: FY27_BRIDGE_STEPS, FY27_historyByMonth_: FY27_historyByMonth_, FY27_creditFor_: FY27_creditFor_, FY27_buildCreditEvents_: FY27_buildCreditEvents_, FY27_creditLabel_: FY27_creditLabel_, FY27_nameKey_: FY27_nameKey_, FY27_idFromUrl_: FY27_idFromUrl_, FY27_readmeLines_: FY27_readmeLines_, FY27_whatChanged_: FY27_whatChanged_, FY27_q4Overlap_: FY27_q4Overlap_, FY27_q4Rows_: FY27_q4Rows_, FY27_Q4_HEADER: FY27_Q4_HEADER
   };
 }

@@ -938,6 +938,18 @@ CFG.ADJUSTMENT_MAX_ABS = 0;
   assert.ok(/NOT ADDED: Product Group missing/.test(status(6)));
   assert.ok(/ID not found/.test(status(7)));
   assert.strictEqual(r.stats.manualResults.length, 6);                       // the blank row 8 is ignored
+  // the month as a CSM types it: a bare month name is that month of the forecast year; the dropdown's "March 2027" and "Mar 2027" work too; a year in the past is still refused
+  assert.strictEqual(E.FY27_monthInYear_("January", 2027), "2027-01");
+  assert.strictEqual(E.FY27_monthInYear_("sept", 2027), "2027-09");
+  assert.strictEqual(E.FY27_monthInYear_("March 2027", 2027), "2027-03");
+  assert.strictEqual(E.FY27_monthInYear_("Mar-27", 2027), "2027-03");
+  assert.strictEqual(E.FY27_monthInYear_("garbage", 2027), "");
+  assert.strictEqual(E.FY27_monthInYear_("", 2027), "");
+  const rt = run2([mrow({ "Forecast Month": "January" }, 2), mrow({ "Forecast Month": "November 2027" }, 3), mrow({ "Forecast Month": "March 2026" }, 4)]);
+  const stt = (n) => rt.stats.manualResults.find((x) => x.row === n).status;
+  assert.strictEqual(stt(2), "Added"); assert.strictEqual(stt(3), "Added");
+  assert.ok(/must be in 2027/.test(stt(4)));
+  assert.ok(rt.lines.some((l) => l.forecastSource === "Manual Add On" && l.forecastMonth === "2027-01"), "a bare 'January' lands in January of the forecast year");
   assert.strictEqual(r.stats.manualAdded, 3);
   // a manual line is a separate row from a baseline line in the same account / group / month, and counts in the totals
   const both = run2([mrow({ "Forecast Month": "2/1/2027" }, 2)]);

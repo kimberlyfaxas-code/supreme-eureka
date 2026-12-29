@@ -734,9 +734,12 @@ function FY27_ensureManualSheet_() {
     sh.getRange(2, col, 500, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build());
   };
   dd(4, FY27_CFG.PRODUCT_GROUPS); dd(8, FY27_CFG.CATEGORIES); dd(9, FY27_CFG.NOT_EXPECTED_REASONS); dd(10, FY27_CFG.ROSTER_STAGES); dd(11, FY27_CFG.BOOKING_TYPES);
-  sh.getRange(2, 6, 500, 1).setNumberFormat("mmm-yy");
+  // Forecast Month is a dropdown of the twelve months of the forecast year, kept as text ("January 2027") so Sheets never turns the pick into a date of another year
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  sh.getRange(2, 6, 500, 1).setNumberFormat("@");
+  dd(6, monthNames.map(function (n) { return n + " " + FY27_CFG.FORECAST_YEAR; }));
   sh.getRange(2, 7, 500, 1).setNumberFormat("$#,##0");
-  sh.getRange(1, 1).setNote("Full ID or Student Org ID: copy it from the CSM Forecast tab. Forecast Month must be in " + FY27_CFG.FORECAST_YEAR + ". Leave Forecast Category blank for Expected.");
+  sh.getRange(1, 1).setNote("Full ID or Student Org ID: copy it from the CSM Forecast tab. Pick the Forecast Month from the dropdown (it must be in " + FY27_CFG.FORECAST_YEAR + "). Leave Forecast Category blank for Expected.");
   sh.getRange(1, 14).setNote("Filled in by the refresh: Added, or NOT ADDED with the reason.");
   return sh;
 }
