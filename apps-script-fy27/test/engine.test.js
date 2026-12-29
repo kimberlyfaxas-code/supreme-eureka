@@ -219,6 +219,9 @@ CFG.INCLUDE_NOT_IN_TABLEAU = false;
   const second = run(t, [], [], [{ "Line Key": key, "Override Amount": "777", "Comment": "CSM call" }]);
   assert.strictEqual(second.lines[0].forecastAmount, 777);
   assert.strictEqual(second.stats.overridesApplied, 1);
+  // an Override Month typed as a bare month name moves the line to that month of the forecast year
+  const third = run(t, [], [], [{ "Line Key": key, "Override Month": "June" }]);
+  assert.strictEqual(third.lines[0].forecastMonth, "2027-06");
 }
 
 // 13. Duplicate header names don't clobber the first column

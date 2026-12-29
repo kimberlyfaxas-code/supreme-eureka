@@ -226,6 +226,13 @@ api.FY27_writeCsmSheet_(ss, res.lines, [], res.stats.overrideStatus);
 const csm = sheets[CFG.SHEETS.CSM];
 assert.ok(csm.validationsCleared >= 1 && csm.notesCleared >= 1, "stale dropdowns and notes from an older layout are cleared before writing");
 assert.ok(csm.filterCreated, "CSM tab has a filter");
+{ // the Override Month dropdown reads twelve real month dates of the forecast year from a hidden helper tab
+  const lists = sheets[CFG.SHEETS.LISTS];
+  assert.ok(lists, "month list helper tab exists");
+  const g = lists.grids.find((x) => x.r === 2 && x.c === 1);
+  assert.strictEqual(g.vals.length, 12);
+  assert.ok(g.vals.every((v, i) => v[0] instanceof Date && v[0].getFullYear() === CFG.FORECAST_YEAR && v[0].getMonth() === i && v[0].getDate() === 1));
+}
 assert.ok(csm.formulas && /ROUNDUP\(MONTH\(/.test(csm.formulas[0][0]), "Forecast Quarter is a formula on the Forecast Month cell");
 assert.strictEqual(csm.frozenCols, 2);
 assert.ok(csm.cfRules && csm.cfRules.length === 10, "6 changed-cell rules (CSM + month, amount, category, reason, stage) + 4 category colour rules");

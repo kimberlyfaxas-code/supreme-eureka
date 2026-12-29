@@ -51,6 +51,7 @@ const FY27_CFG = {
     PENDING_SUMMARY: "Pending Summary",       // formulas over the Pending Contracts tab: totals and cuts by age, quarter, rating, group, CSM, category, owner, parent and state
     PENDING_CONTRACTS: "Pending Contracts",   // read-only list of every Pending Contract line (feeds the Dashboard pending block)
     ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
+    LISTS: "FY27 Lists",             // hidden helper tab: the month list behind the Override Month dropdown on the CSM tab
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",
     Q4_OVERLAP: "Q4 Overlap Check",   // read-only: forecast-year OTC lines with no baseline that look like an order already in the Q4 2026 forecast (counted twice)

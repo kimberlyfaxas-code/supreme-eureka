@@ -483,6 +483,8 @@ A raw OTC export tab (name starts with `OTC Raw Export`, config `SHEETS.OTC2_PRE
 
 ### Dec 29: Manual Add-Ons: Forecast Month is a dropdown
 
+The CSM Forecast tab's Forecast Month column (the Override Month input) is a dropdown too, listing the twelve months of the forecast year from a hidden "FY27 Lists" tab (real dates, so the cells match by value). A typed bare month name ("June") is also read as that month of the forecast year.
+
 The Forecast Month column on the Manual Add-Ons tab is now a dropdown of the twelve months of the forecast year ("January 2027" ...), kept as text. The refresh also reads a bare month name ("January", "Jan") as that month of the forecast year, so rows typed that way are no longer NOT ADDED. A month in another year is still refused.
 
 ### Dec 24: Gray accounts are forecast only for rebookings

@@ -56,6 +56,7 @@ const FY27_CFG = {
     PENDING_SUMMARY: "Pending Summary",       // formulas over the Pending Contracts tab: totals and cuts by age, quarter, rating, group, CSM, category, owner, parent and state
     PENDING_CONTRACTS: "Pending Contracts",   // read-only list of every Pending Contract line (feeds the Dashboard pending block)
     ADJUSTMENT_LINES: "Adjustment Lines",   // read-only list of the adjustment lines left off the CSM tab (still counted everywhere else)
+    LISTS: "FY27 Lists",             // hidden helper tab: the month list behind the Override Month dropdown on the CSM tab
     MANUAL: "Manual Add-Ons",         // lines the data does not know about (new sales, placeholders); source "Manual Add On"
     README: "Read Me",
     Q4_OVERLAP: "Q4 Overlap Check",   // read-only: forecast-year OTC lines with no baseline that look like an order already in the Q4 2026 forecast (counted twice)
@@ -2695,7 +2696,7 @@ function FY27_buildForecast(input, cfg) {
     if (!ov) return;
     const exclude = FY27_bool_(ov["Exclude"]);
     const amt = FY27_str_(ov["Override Amount"]);
-    const mo = FY27_monthKey_(ov["Override Month"]);
+    const mo = FY27_monthInYear_(ov["Override Month"], year);
     const catRaw = FY27_str_(ov["Forecast Category"]).toLowerCase();
     const cat = (cfg.CATEGORIES || []).filter(function (c) { return c.toLowerCase() === catRaw; })[0] || "";
     const reasonRaw = FY27_str_(ov["Not Expected Reason"]);
@@ -6698,6 +6699,17 @@ function FY27_ensureReadMe_() {
 /* ---------------- CSM Forecast tab ---------------- */
 
 /** The tab CSMs work in: filter to your accounts, change the yellow cells. Everything else is calculated and protected with a warning. */
+/** The twelve months of the forecast year as real dates (shown mmm-yy) on a hidden helper tab; returns that range for a dropdown rule (null if the tab cannot be made). */
+function FY27_ensureMonthList_(ss) {
+  const cfg = FY27_CFG, year = cfg.FORECAST_YEAR;
+  const sh = ss.getSheetByName(cfg.SHEETS.LISTS) || ss.insertSheet(cfg.SHEETS.LISTS);
+  const vals = []; for (let m = 1; m <= 12; m++) vals.push([FY27_monthToDate_(year + "-" + (m < 10 ? "0" : "") + m)]);
+  sh.getRange(1, 1).setValue("Forecast months (helper for the Override Month dropdown on the CSM tab; do not edit)");
+  sh.getRange(2, 1, 12, 1).setValues(vals).setNumberFormat("mmm-yy");
+  try { if (sh.hideSheet) sh.hideSheet(); } catch (e) { /* stays visible */ }
+  return sh.getRange(2, 1, 12, 1);
+}
+
 function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   const cfg = FY27_CFG;
   const sh = ss.getSheetByName(cfg.SHEETS.CSM) || ss.insertSheet(cfg.SHEETS.CSM);
@@ -6744,6 +6756,12 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
     FY27_tableSafe_(sh, function () { sh.getRange(2, colOf(h), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build()); });
   };
   dd("Forecast Category", cfg.CATEGORIES); dd("Not Expected Reason", cfg.NOT_EXPECTED_REASONS); dd("Roster Stage", cfg.ROSTER_STAGES);
+  // Forecast Month: a dropdown of the twelve months of the forecast year. The list is real dates in a hidden helper tab, so the cells (dates shown as mmm-yy) match it by value
+  const monthList = FY27_ensureMonthList_(ss);
+  if (monthList) FY27_tableSafe_(sh, function () {
+    sh.getRange(2, colOf("Forecast Month"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(monthList, true).setAllowInvalid(false)
+      .setHelpText("Pick the month from the list (" + cfg.FORECAST_YEAR + ").").build());
+  });
   // CSM: a dropdown of the CSMs on the tab, but any name can be typed (a name not on the list is accepted with a warning)
   const csmNames = Object.keys(lines.reduce(function (m, x) { if (x.csm) m[x.csm] = true; return m; }, {})).sort();
   if (csmNames.length) FY27_tableSafe_(sh, function () { sh.getRange(2, colOf("CSM"), n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(csmNames, true).setAllowInvalid(true).build()); });
@@ -6768,7 +6786,7 @@ function FY27_writeCsmSheet_(ss, lines, overrideRows, status) {
   // short notes on the headers
   const note = function (h, t) { sh.getRange(1, colOf(h)).setNote(t); };
   note("CSM", "YELLOW = you can type here. Type over the name when this line belongs to a different CSM than the account's (for example one account, a different CSM per product group). Applies to this line only, at the next refresh; the line then shows under the new CSM everywhere (Dashboard, Pending Contracts, filters). Type the old name back to undo.");
-  note("Forecast Month", "YELLOW = you can type here. Only if it will book in a different month than shown. Saved as you type, applied at the next refresh.");
+  note("Forecast Month", "YELLOW = pick from the dropdown. Only if it will book in a different month than shown. Saved as you pick, applied at the next refresh.");
   note("Forecast $", "YELLOW = you can type here. Only if the amount is wrong: this is the full value if it books (Weighted $ is the likelihood-adjusted number).");
   note("Forecast Category", "YELLOW = you can type here (dropdown). Change what the forecast says about this line.");
   note("Not Expected Reason", "YELLOW = you can type here (dropdown). Picking a reason sets the line to Not Expected ($0) at the next refresh, so you do not also need to change the category.");

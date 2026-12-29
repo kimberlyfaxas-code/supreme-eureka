@@ -2289,7 +2289,7 @@ function FY27_buildForecast(input, cfg) {
     if (!ov) return;
     const exclude = FY27_bool_(ov["Exclude"]);
     const amt = FY27_str_(ov["Override Amount"]);
-    const mo = FY27_monthKey_(ov["Override Month"]);
+    const mo = FY27_monthInYear_(ov["Override Month"], year);
     const catRaw = FY27_str_(ov["Forecast Category"]).toLowerCase();
     const cat = (cfg.CATEGORIES || []).filter(function (c) { return c.toLowerCase() === catRaw; })[0] || "";
     const reasonRaw = FY27_str_(ov["Not Expected Reason"]);
